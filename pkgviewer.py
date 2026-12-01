@@ -52,6 +52,102 @@ def _save_settings(patch):
     except Exception:
         pass
 
+
+def _work_area(win):
+    """Usable desktop rect (x, y, w, h), excluding the Windows taskbar."""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            from ctypes import wintypes
+            rect = wintypes.RECT()
+            # SPI_GETWORKAREA = 0x0030
+            if ctypes.windll.user32.SystemParametersInfoW(
+                    0x0030, 0, ctypes.byref(rect), 0):
+                return (rect.left, rect.top,
+                        rect.right - rect.left, rect.bottom - rect.top)
+    except Exception:
+        pass
+    try:
+        return 0, 0, win.winfo_screenwidth(), win.winfo_screenheight()
+    except Exception:
+        return 0, 0, 1280, 800
+
+
+def _window_outer_rect(win):
+    """Frame rect (x, y, w, h); falls back to the Tk client geometry."""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            from ctypes import wintypes
+            hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
+            rect = wintypes.RECT()
+            if hwnd and ctypes.windll.user32.GetWindowRect(
+                    hwnd, ctypes.byref(rect)):
+                return (rect.left, rect.top,
+                        rect.right - rect.left, rect.bottom - rect.top)
+    except Exception:
+        pass
+    try:
+        return (win.winfo_rootx(), win.winfo_rooty(),
+                win.winfo_width(), win.winfo_height())
+    except Exception:
+        return 0, 0, 0, 0
+
+
+def _center_window(win, w=None, h=None):
+    """Place a window at the center of the desktop work area."""
+    try:
+        win.update_idletasks()
+        ww = int(w or win.winfo_width())
+        wh = int(h or win.winfo_height())
+        if ww <= 1:
+            ww = win.winfo_reqwidth()
+        if wh <= 1:
+            wh = win.winfo_reqheight()
+        sx, sy, sw, sh = _work_area(win)
+        x = sx + max(0, (sw - ww) // 2)
+        y = sy + max(0, (sh - wh) // 2)
+        win.geometry("%dx%d+%d+%d" % (ww, wh, x, y))
+    except Exception:
+        pass
+
+
+def _nudge_window_center(win):
+    """Fix the few pixels Windows' hidden frame border adds to the center."""
+    try:
+        if not sys.platform.startswith("win"):
+            return
+        x, y, ww, wh = _window_outer_rect(win)
+        if ww <= 1 or wh <= 1:
+            return
+        sx, sy, sw, sh = _work_area(win)
+        tx = sx + max(0, (sw - ww) // 2)
+        ty = sy + max(0, (sh - wh) // 2)
+        if abs(x - tx) > 1 or abs(y - ty) > 1:
+            win.geometry("+%d+%d" % (tx, ty))
+    except Exception:
+        pass
+
+
+def _resize_keep_center(win, w, h):
+    """Resize a visible window without moving its center off-screen."""
+    try:
+        w, h = int(w), int(h)
+        x, y, ow, oh = _window_outer_rect(win)
+        cw, ch = win.winfo_width(), win.winfo_height()
+        bx, by = max(0, ow - cw), max(0, oh - ch)
+        cx, cy = x + ow // 2, y + oh // 2
+        nx, ny = w + bx, h + by
+        sx, sy, sw, sh = _work_area(win)
+        tx = min(max(sx, cx - nx // 2), sx + max(0, sw - nx))
+        ty = min(max(sy, cy - ny // 2), sy + max(0, sh - ny))
+        win.geometry("%dx%d+%d+%d" % (w, h, tx, ty))
+    except Exception:
+        try:
+            win.geometry("%dx%d" % (w, h))
+        except Exception:
+            pass
+
 # ---------------- rounded buttons (PIL face on a real tk.Button) ----------------
 try:
     import tkinter as _tk
@@ -7579,7 +7675,7 @@ def run_gui(start_path=None):
         except Exception:
             has_dnd = False
     root.title("PKG Viewer %s — PS2/PS3/PS4/PS5/Switch/WiiU/Xbox360" % APP_VERSION)
-    root.geometry("880x410")
+    _center_window(root, 880, 410)
     root.configure(bg=BG)
     root.minsize(880, 410)
     try:
@@ -7850,7 +7946,7 @@ def run_gui(start_path=None):
                         root.update_idletasks()
                         _w = min(max(root.winfo_reqwidth(), 360), 620)
                         _h = min(max(root.winfo_reqheight(), 280), 430)
-                        root.geometry("%dx%d" % (_w, _h))
+                        _resize_keep_center(root, _w, _h)
                         root.minsize(_w, _h)
                 except Exception:
                     pass
@@ -7871,10 +7967,10 @@ def run_gui(start_path=None):
                         root.update_idletasks()
                         _sg = state.get("cover_saved_geo")
                         if _sg and _sg[0] > 100 and _sg[1] > 100:
-                            root.geometry("%dx%d" % _sg)
+                            _resize_keep_center(root, _sg[0], _sg[1])
                             root.minsize(_sg[0], _sg[1])
                         else:
-                            root.geometry("880x410")
+                            _resize_keep_center(root, 880, 410)
                             root.minsize(880, 410)
                 except Exception:
                     pass
@@ -11536,7 +11632,7 @@ def run_gui(start_path=None):
                 _sh = root.winfo_screenheight()
                 _nh = min(_h + 140, max(_h + 40, _sh - 80))
                 if _nh > _h:
-                    root.geometry("%dx%d" % (_w, _nh))
+                    _resize_keep_center(root, _w, _nh)
                 # nudge the Info scroll so the cut-off bottom row peeks in
                 try:
                     infocanvas.update_idletasks()
@@ -11548,7 +11644,7 @@ def run_gui(start_path=None):
                 _prev = state.pop("win_h_before_expand", None)
                 if _prev:
                     _w = root.winfo_width()
-                    root.geometry("%dx%d" % (_w, int(_prev)))
+                    _resize_keep_center(root, _w, int(_prev))
                 try:
                     infocanvas.yview_moveto(0.0)
                 except Exception:
@@ -12207,6 +12303,9 @@ def run_gui(start_path=None):
             if not _frame_dark:
                 _dark_frame()
             root.update()  # first map must complete for a valid HWND
+            # Windows adds a hidden resize border around the frame; correct
+            # the few-pixel offset while the window is still transparent.
+            _nudge_window_center(root)
             # pump a few rounds: every child mapped by deiconify paints in its
             # own message pass, and they are all invisible while alpha is 0
             for _ in range(4):
