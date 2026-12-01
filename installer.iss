@@ -1,5 +1,5 @@
 ; PKG Viewer installer — per-user, file icons, no admin needed.
-#define AppVer "1.20.3"
+#define AppVer "1.20.4"
 
 [Setup]
 AppName=PKG Viewer
