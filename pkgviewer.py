@@ -3893,8 +3893,7 @@ def fetch_store_cover(cid):
         with _ureq.urlopen(req, timeout=10) as r:
             html = r.read().decode("utf-8", "replace")
     except Exception:
-        _STORE_CACHE[cid] = (None, None, None, None)
-        return None, None, None, None
+        html = ""
     arts = {}
     for m in _re.finditer(r'"role":"([A-Z_0-9]+)"[^}]{0,400}?"url":"(https://[^"]+)"', html):
         arts.setdefault(m.group(1), m.group(2))
@@ -3907,8 +3906,131 @@ def fetch_store_cover(cid):
     rel = mr.group(1) if mr else None
     md = _re.search(r'"description":"([^"]{10,160})"', html)
     tag = md.group(1) if md else None
+    if not cover:
+        # Disc / bundle entitlement IDs (e.g. ..._00-EASPORTSFC2027BG) have no
+        # product page even though the game is sold under a different SKU
+        # (e.g. ..._00-27STANDARDBUNDLE). Search the store by the tracker's
+        # game name and match the title ID.
+        try:
+            alt = store_search_cover(_tid_from_cid(cid), cid)
+        except Exception:
+            alt = None
+        if alt:
+            name = name or alt[0]
+            cover = alt[1]
     _STORE_CACHE[cid] = (name, cover, rel, tag)
     return name, cover, rel, tag
+
+
+# PS Store GraphQL search (getSearchResults). Product pages only accept
+# sellable SKU ids; this finds the sellable SKU for disc/entitlement ids.
+_STORE_SEARCH_HASH = ("4df6284f982e57bec70f23c77e2c219dc792eb19"
+                      "af7fb3d3a81767aa3f1958aa")
+_STORE_SEARCH_LOC = {"UP": ("US", "en"), "EP": ("GB", "en"),
+                     "JP": ("JP", "ja"), "HP": ("HK", "en")}
+_STORE_SEARCH_CACHE = {}
+
+
+def store_search_products(term, cid=""):
+    """PS Store search results (list of dicts), best match first."""
+    import json as _json
+    import urllib.parse as _up
+    term = " ".join(str(term or "").split())
+    if not term:
+        return []
+    pre = (str(cid or "").split("-")[0][:2] or "UP").upper()
+    country, lang = _STORE_SEARCH_LOC.get(pre, ("US", "en"))
+    key = (country, lang, term.lower())
+    if key in _STORE_SEARCH_CACHE:
+        return _STORE_SEARCH_CACHE[key]
+    if not _host_up("web.np.playstation.com"):
+        return []
+    variables = {"countryCode": country, "languageCode": lang,
+                 "nextCursor": "", "pageOffset": 0, "pageSize": 24,
+                 "searchTerm": term}
+    url = ("https://web.np.playstation.com/api/graphql/v1//op"
+           "?operationName=getSearchResults&variables=" +
+           _up.quote(_json.dumps(variables, separators=(",", ":"))) +
+           "&extensions=" + _up.quote(_json.dumps(
+               {"persistedQuery": {"version": 1,
+                                   "sha256Hash": _STORE_SEARCH_HASH}},
+               separators=(",", ":"))))
+    try:
+        raw = _http_get(url, headers={
+            "Accept": "application/json",
+            "apollographql-client-name": "@sie-ppr-web-store/app",
+            "apollographql-client-version": "0.115.0",
+            "Content-Type": "application/json"}, tries=2, timeout=10)
+        data = _json.loads(raw.decode("utf-8", "replace"))
+        results = (((data.get("data") or {}).get("universalSearch") or {})
+                   .get("results") or [])
+        results = [r for r in results if isinstance(r, dict)]
+    except Exception:
+        results = []
+    _STORE_SEARCH_CACHE[key] = results
+    return results
+
+
+def _norm_game_name(s):
+    """Lower-case game name without trademark marks, for loose comparison."""
+    import re as _re
+    s = _re.sub(r"[™®©]", "", str(s or ""))
+    return _re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _store_game_cover(p):
+    """Square MASTER (or next best) image URL from a store search product."""
+    arts = {}
+    for m in p.get("media") or []:
+        if not isinstance(m, dict):
+            continue
+        if str(m.get("type") or "").upper() != "IMAGE":
+            continue
+        role = str(m.get("role") or "").upper()
+        u = m.get("url") or ""
+        if role and u:
+            arts.setdefault(role, u)
+    return (arts.get("MASTER") or arts.get("GAMEHUB_COVER_ART")
+            or arts.get("EDITION_KEY_ART") or arts.get("PORTRAIT_BANNER"))
+
+
+def _store_is_dlc(p):
+    """True for currency/add-on/theme results that reuse a game's title ID."""
+    kind = (str(p.get("storeDisplayClassification") or "") + " " +
+            str(p.get("localizedStoreDisplayClassification") or "")).upper()
+    return any(k in kind for k in (
+        "VIRTUAL_CURRENCY", "VIRTUAL CURRENCY", "ADD_ON", "ADD-ON", "ADD ON",
+        "DLC", "SEASON_PASS", "SEASON PASS", "AVATAR", "THEME",
+        "SOUNDTRACK", "DEMO", "SUBSCRIPTION"))
+
+
+def store_search_cover(tid, cid=""):
+    """(name, cover_url) for a Title ID via the store search, or None."""
+    tid = str(tid or "").strip().upper()
+    if not tid:
+        return None
+    title = patch_game_title(tid)
+    if not title:
+        return None
+    want = tid + "_"
+    results = [p for p in store_search_products(title, cid)
+               if not _store_is_dlc(p)]
+    # Exact title-ID match first (same SKU family), then a same-name game
+    # result (e.g. the PS5 cover for a PS4-only Title ID).
+    strict, loose = [], []
+    ntitle = _norm_game_name(title)
+    for p in results:
+        npt = str(p.get("npTitleId") or "").upper()
+        pid = str(p.get("id") or "").upper()
+        if npt.startswith(want) or ("-" + want) in pid:
+            strict.append(p)
+        elif _norm_game_name(p.get("name")).startswith(ntitle):
+            loose.append(p)
+    for p in strict + loose:
+        cover = _store_game_cover(p)
+        if cover:
+            return title, cover
+    return None
 
 
 def download_url_bytes(url, timeout=30):
@@ -4369,6 +4491,47 @@ def _ago(date_str):
     return f"{years}y {rem}m ago" if rem else f"{years}y ago"
 
 
+_PATCH_TITLE_CACHE = {}
+
+
+def patch_game_title(tid):
+    """Game name from the patch tracker page title.
+
+    PPSA34015 -> "EA SPORTS FC 27" (page title is "PPSA34015: EA SPORTS FC 27").
+    Cached per session, "" on failure. Never raises.
+    """
+    import html as _html
+    import re as _re
+    import urllib.request as _ureq
+    tid = str(tid or "").strip().upper()
+    if not tid:
+        return ""
+    if tid in _PATCH_TITLE_CACHE:
+        return _PATCH_TITLE_CACHE[tid]
+    host = _PATCH_HOST.get(tid[:4])
+    if not host:
+        _PATCH_TITLE_CACHE[tid] = ""
+        return ""
+    try:
+        if not _host_up(host.split("//", 1)[-1].split("/")[0]):
+            return ""
+        req = _ureq.Request(host + "/" + tid,
+                            headers={"User-Agent": "Mozilla/5.0"})
+        with _ureq.urlopen(req, timeout=10) as r:
+            html = r.read().decode("utf-8", "replace")
+        m = _re.search(r"<title>\s*([^<]+?)\s*</title>", html, _re.I)
+        name = _html.unescape(m.group(1)).strip() if m else ""
+        name = _re.sub(r"^%s(?:_\d+)?\s*[:\-|]\s*" % _re.escape(tid), "",
+                       name, flags=_re.I)
+        name = _re.sub(r"\s*[|\-]\s*(ORBIS|PROSPERO)Patches.*$", "", name,
+                       flags=_re.I)
+        name = name.strip()
+    except Exception:
+        name = ""
+    _PATCH_TITLE_CACHE[tid] = name
+    return name
+
+
 def fetch_latest_patch(tid):
     """(latest_ver, patch_count, date_str) from patch trackers. Cached per session."""
     import json as _json
@@ -4442,6 +4605,16 @@ def parse_ps5_retail_stub(path, size, hdr):
                 pass
     idx = next((i for i, p in enumerate(parts)
                 if os.path.basename(p) == base), 0)
+    note = "metadata encrypted — title/files unavailable"
+    try:
+        # FIH: cnt_offset @0x58. In a split set the CNT metadata is the tail
+        # after the PFS image, so the parts must add up to more than it.
+        cnt_off = u64le(hdr, 0x58)
+        if len(parts) > 1 and cnt_off and total <= cnt_off:
+            note = ("set incomplete — metadata tail missing; "
+                    "re-download last part")
+    except Exception:
+        pass
     rows = [("Platform", "PS5 retail (encrypted)"),
             ("Package", "OFC (Official)" if len(hdr) > 5 and hdr[5] == 0x80
              else "FPKG (Fake)"),
@@ -4451,7 +4624,7 @@ def parse_ps5_retail_stub(path, size, hdr):
             ("Part", f"{idx + 1} of {len(parts)}" if len(parts) > 1 else "single"),
             ("Size", f"{fmt_size(size)} (joined {fmt_size(total)})" if len(parts) > 1
              else fmt_size(size)),
-            ("Note", "metadata encrypted — title/files unavailable")]
+            ("Note", note)]
     return {"ok": True, "kind": "ps5", "path": path, "size": size,
             "title": tid or base, "rows": rows, "entries": [],
             "meta": {}, "icon_entry": "icon0.png", "store_cid": cid or "",
@@ -7634,7 +7807,7 @@ def run_gui(start_path=None):
         has_pil = False
 
     state = {"result": None, "photo": None, "pil": None,
-             "img_name": "", "show_all": False}
+             "img_name": "", "show_all": False, "cover_note": None}
 
     root = None
     has_dnd = False
@@ -8133,14 +8306,16 @@ def run_gui(start_path=None):
             if cover is not None:
                 art = cover.convert("RGB").copy()
                 art.thumbnail((198, 198), _I.LANCZOS)
+            _note = state.get("cover_note") if cover is None else None
+            _loading = bool(_note)
             f = _card_font("bold", 17)
             scratch = _ID.Draw(_I.new("RGB", (8, 8)))
             icon_w = (_fic.width + 8) if _fic is not None else 0
             lines = _card_wrap(scratch,
                                _title_value() or "Drop a file or folder here",
                                f, W - 24 - icon_w, 3)
-            art_h = art.height if art is not None else 0
-            gap = 12 if art is not None else 0
+            art_h = 198 if _loading else (art.height if art is not None else 0)
+            gap = 12 if (art is not None or _loading) else 0
             text_h = max(26, max(1, len(lines)) * 24 + 4)
             block = art_h + gap + text_h
             top = max(10, (H - block) // 2)
@@ -8203,6 +8378,12 @@ def run_gui(start_path=None):
                     fmask.putpixel((0, _y), int(255 * _t))
                 base = _I.composite(vert, grad, fmask.resize((W, H)))
             d = _ID.Draw(base)
+            if _loading:
+                d.rounded_rectangle((37, top, 37 + 197, top + 197),
+                                    radius=16, outline=(84, 84, 92), width=1)
+                d.text((136, top + 99), _note,
+                       font=_card_font("bold", 13), fill=MUTED,
+                       anchor="mm")
             if art is not None:
                 mask = _I.new("L", art.size, 0)
                 _ID.Draw(mask).rounded_rectangle(
@@ -8236,6 +8417,17 @@ def run_gui(start_path=None):
                     _fh.write(_tb.format_exc() + "\n")
             except Exception:
                 pass
+
+    def _cover_note(text):
+        """Visible cover-slot text while loading (or when art is missing)."""
+        try:
+            state["pil"] = None
+            state["cover_note"] = text
+            imglabel.config(image="", text=text or "")
+            statusvar.set(text or "Ready")
+            _hero_update()
+        except Exception:
+            pass
 
     def _hero_backdrop_async(res):
         # load pic1/pic0/pic2 in the background and use it as the hero
@@ -11179,6 +11371,7 @@ def run_gui(start_path=None):
         statusvar.set("Reading...")
         state["pil"] = None
         state["hero_art"] = None
+        state["cover_note"] = None
         _hero_update()
         root.update_idletasks()
         try:
@@ -11452,37 +11645,37 @@ def run_gui(start_path=None):
             state["pil"] = None
             _sync_imgtab()
             _fill_imgtab([])
-            imglabel.config(image="", text="Fetching cover...")
+            _cover_note("Loading cover...")
             fetch_sw_async(r.get("patch_tid") or "")
         elif r.get("store_cid"):
             state["pil"] = None
             _sync_imgtab()
             _fill_imgtab([])
-            imglabel.config(image="", text="Fetching cover...")
+            _cover_note("Loading cover...")
             fetch_store_async(r["store_cid"])
         elif r.get("ps2_serial"):
             state["pil"] = None
             _sync_imgtab()
             _fill_imgtab([])
-            imglabel.config(image="", text="Fetching cover...")
+            _cover_note("Loading cover...")
             fetch_ps2_async(r["ps2_serial"])
         elif _ps3_cover_key(r):
             state["pil"] = None
             _sync_imgtab()
             _fill_imgtab([])
-            imglabel.config(image="", text="Fetching cover...")
+            _cover_note("Loading cover...")
             fetch_ps3_async(*_ps3_cover_key(r))
         elif r.get("x360_tid"):
             state["pil"] = None
             _sync_imgtab()
             _fill_imgtab([])
-            imglabel.config(image="", text="Fetching cover...")
+            _cover_note("Loading cover...")
             fetch_x360_async(r["x360_tid"])
         elif r.get("wiiu_tid"):
             state["pil"] = None
             _sync_imgtab()
             _fill_imgtab([])
-            imglabel.config(image="", text="Fetching icon...")
+            _cover_note("Loading icon...")
             fetch_wiiu_async(r["wiiu_tid"])
         else:
             state["pil"] = None
@@ -11710,6 +11903,7 @@ def run_gui(start_path=None):
         try:
             state["pil"] = im.copy()
             state["img_name"] = label
+            state["cover_note"] = None
             _hero_update()
             im.thumbnail((260, 260))
             canvas = Image.new("RGB", (280, 280), CARD)
@@ -11765,7 +11959,7 @@ def run_gui(start_path=None):
         state["store_bytes"] = data if data[:8] == b"\x89PNG\r\n\x1a\n" or \
             data[:2] == b"\xff\xd8" else b""
         if not state["store_bytes"]:
-            imglabel.config(image="", text="(cover unavailable)")
+            _cover_note("(cover unavailable)")
             return
         if not has_pil:
             imglabel.config(text="(Pillow not installed)")
@@ -11773,7 +11967,7 @@ def run_gui(start_path=None):
         try:
             im = Image.open(io.BytesIO(state["store_bytes"]))
         except Exception:
-            imglabel.config(image="", text="(bad image)")
+            _cover_note("(bad image)")
             return
         err = display_pil(im, "cover.jpg")
         if err:
@@ -11805,7 +11999,7 @@ def run_gui(start_path=None):
         state["store_bytes"] = data if data[:8] == b"\x89PNG\r\n\x1a\n" or \
             data[:2] == b"\xff\xd8" else b""
         if not state["store_bytes"]:
-            imglabel.config(image="", text="(cover unavailable)")
+            _cover_note("(cover unavailable)")
             return
         if not has_pil:
             imglabel.config(text="(Pillow not installed)")
@@ -11813,7 +12007,7 @@ def run_gui(start_path=None):
         try:
             im = Image.open(io.BytesIO(state["store_bytes"]))
         except Exception:
-            imglabel.config(image="", text="(bad image)")
+            _cover_note("(bad image)")
             return
         # strip the PS2 header band; re-encode so Save/Copy match the view
         _cropped = ps2_cover_crop(im)
@@ -11855,7 +12049,7 @@ def run_gui(start_path=None):
         state["store_bytes"] = data if data[:8] == b"\x89PNG\r\n\x1a\n" \
             else b""
         if not state["store_bytes"]:
-            imglabel.config(image="", text="(cover unavailable)")
+            _cover_note("(cover unavailable)")
             return
         if not has_pil:
             imglabel.config(text="(Pillow not installed)")
@@ -11863,7 +12057,7 @@ def run_gui(start_path=None):
         try:
             im = Image.open(io.BytesIO(state["store_bytes"]))
         except Exception:
-            imglabel.config(image="", text="(bad image)")
+            _cover_note("(bad image)")
             return
         err = display_pil(im, "cover.jpg")
         if err:
@@ -12120,7 +12314,7 @@ def run_gui(start_path=None):
             # virtual entry: fetched online cover lives in store_bytes
             data = state.get("store_bytes") or b""
             if not data:
-                imglabel.config(image="", text="(cover unavailable)")
+                _cover_note("(cover unavailable)")
                 return
         else:
             statusvar.set(f"Extracting {name}...")
@@ -12148,6 +12342,7 @@ def run_gui(start_path=None):
             im = Image.open(io.BytesIO(data))
             state["pil"] = im.copy()
             state["img_name"] = name
+            state["cover_note"] = None
             _hero_update()
             im.thumbnail((260, 260))
             # fixed-size canvas: pad with card bg so layout never shifts
