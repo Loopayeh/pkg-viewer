@@ -8490,11 +8490,8 @@ def run_gui(start_path=None):
                 _ID.Draw(base).rounded_rectangle(
                     (ax, top, ax + art.width - 1, top + art.height - 1),
                     radius=16, outline=(112, 112, 116), width=1)
-            if _fic is not None:
-                base.paste(_fic, (12, ty - 2), _fic)
             # keep the hero a crisp rectangle: no rounded outer card and
-            # no empty corner cut-outs inside the left panel
-            if _empty:
+            # no empty corner cut-outs inside the left panel            if _empty:
                 try:
                     _titletext.place_forget()
                 except Exception:
@@ -8520,6 +8517,10 @@ def run_gui(start_path=None):
                 _titletext.place(x=tx, y=ty, width=W - tx - 12,
                                  height=text_h)
                 _titletext.lift()
+            # the format badge goes on last so the caption smoothing above
+            # cannot paint over it
+            if _fic is not None:
+                base.paste(_fic, (12, ty - 2), _fic)
             ph = _IT.PhotoImage(base)
             hero.delete("all")
             hero.create_image(0, 0, anchor="nw", image=ph)
