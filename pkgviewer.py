@@ -161,23 +161,33 @@ except ImportError:
     _TK_OK = False
 try:
     from PIL import Image as _PILImage, ImageDraw as _PILDraw, ImageTk as _PILImageTk
+    from PIL import ImageColor as _PILImageColor
     _PIL_OK = True
 except ImportError:
-    _PILImage = _PILDraw = _PILImageTk = None
+    _PILImage = _PILDraw = _PILImageTk = _PILImageColor = None
     _PIL_OK = False
 
-_RBTN_RADIUS = 4
+_RBTN_RADIUS = 7
 _RBTN_PAD = {"accent": (16, 9), "ghost": (12, 7), "mini": (10, 4),
              "mini_accent": (10, 4)}
 _RBTN_FACE = {
     "accent": {"face": "#4f8ef7", "hover": "#6fa8ff", "pressed": "#3b70c9",
-               "fg": "#171717", "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5"},
-    "ghost": {"face": "#404040", "hover": "#2c3342", "pressed": "#333a44",
-              "fg": "#f1f3f8", "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5"},
-    "mini": {"face": "#404040", "hover": "#2c3342", "pressed": "#333a44",
-             "fg": "#f1f3f8", "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5"},
+               "fg": "#171717", "stroke": "#6b9df9", "hover_stroke": "#8db6ff",
+               "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5",
+               "disabled_stroke": "#363636"},
+    "ghost": {"face": "#383838", "hover": "#454545", "pressed": "#303030",
+              "fg": "#f1f3f8", "stroke": "#4a4a4a", "hover_stroke": "#5a5a5a",
+              "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5",
+              "disabled_stroke": "#363636"},
+    "mini": {"face": "#383838", "hover": "#454545", "pressed": "#303030",
+             "fg": "#f1f3f8", "stroke": "#4a4a4a", "hover_stroke": "#5a5a5a",
+             "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5",
+             "disabled_stroke": "#363636"},
     "mini_accent": {"face": "#4f8ef7", "hover": "#6fa8ff", "pressed": "#3b70c9",
-                    "fg": "#171717", "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5"},
+                    "fg": "#171717", "stroke": "#6b9df9",
+                    "hover_stroke": "#8db6ff",
+                    "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5",
+                    "disabled_stroke": "#363636"},
 }
 _RBTN_DEFAULT_BG = "#171717"
 _RBTN_DEFAULT_FONT = ("Segoe UI", 10)
@@ -189,11 +199,28 @@ def _rbtn_kind_of(style):
     return "accent"
 
 
-def _rbtn_face_image(w, h, radius, color):
+def _rbtn_face_image(w, h, radius, color, stroke=None, color2=None):
     s = 3
     img = _PILImage.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
-    _PILDraw.Draw(img).rounded_rectangle([0, 0, w * s - 1, h * s - 1],
-                                         radius=radius * s, fill=color)
+    mask = _PILImage.new("L", (w * s, h * s), 0)
+    _PILDraw.Draw(mask).rounded_rectangle(
+        [0, 0, w * s - 1, h * s - 1], radius=radius * s, fill=255)
+    if color2:
+        grad = _PILImage.new("RGB", (1, h * s))
+        gd = _PILDraw.Draw(grad)
+        c1 = _PILImageColor.getrgb(color)
+        c2 = _PILImageColor.getrgb(color2)
+        for y in range(h * s):
+            t = y / max(1, h * s - 1)
+            gd.point((0, y), tuple(int(c1[i] + (c2[i] - c1[i]) * t)
+                                   for i in range(3)))
+        img.paste(grad.resize((w * s, h * s), _PILImage.BILINEAR), (0, 0), mask)
+    else:
+        img.paste(color, (0, 0), mask)
+    if stroke:
+        _PILDraw.Draw(img).rounded_rectangle(
+            [0, 0, w * s - 1, h * s - 1], radius=radius * s,
+            outline=stroke, width=s)
     return img.resize((w, h), _PILImage.LANCZOS)
 
 
@@ -259,10 +286,13 @@ class RoundedButton(_tk.Button):
         w = max(tw + 2 * self._padx, 2 * self._radius + 12)
         h = lh + 2 * self._pady
         pal = self._pal
-        self._pil = {k: _rbtn_face_image(w, h, self._radius, pal[c])
-                     for k, c in (("normal", "face"), ("hover", "hover"),
-                                   ("pressed", "pressed"),
-                                   ("disabled", "disabled_face"))}
+        specs = (("normal", "face", "face2", "stroke"),
+                 ("hover", "hover", "hover2", "hover_stroke"),
+                 ("pressed", "pressed", None, "stroke"),
+                 ("disabled", "disabled_face", None, "disabled_stroke"))
+        self._pil = {k: _rbtn_face_image(w, h, self._radius, pal[c],
+                                        pal.get(st), pal.get(c2))
+                     for k, c, c2, st in specs}
         self._imgs = {k: _PILImageTk.PhotoImage(im)
                       for k, im in self._pil.items()}
         try:
@@ -7482,6 +7512,7 @@ def print_info(path):
 
 # ---------------- GUI ----------------
 BG, CARD, CARD2, ACCENT = "#171717", "#202020", "#2a2a2a", "#4f8ef7"
+BORDER, ACCENT_HI = "#333333", "#6fa8ff"
 TEXT, MUTED = "#f1f3f8", "#8b93a5"
 FONT = ("Segoe UI", 10)
 FONT_BIG = ("Segoe UI", 18, "bold")
@@ -7877,28 +7908,32 @@ def run_gui(start_path=None):
     style.configure("SpecVal.TLabel", background=CARD, foreground=TEXT, font=FONT_MID)
     style.configure("Accent.TButton", background=ACCENT, foreground="#171717", font=FONT,
                     borderwidth=0, padding=(16, 9))
-    style.map("Accent.TButton", background=[("active", "#6fa8ff")])
+    style.map("Accent.TButton", background=[("active", ACCENT_HI)])
     style.configure("TNotebook", background=BG, borderwidth=0,
+                    tabmargins=(2, 6, 0, 0),
                     lightcolor=BG, darkcolor=BG, bordercolor=BG)
-    style.configure("TNotebook.Tab", background=CARD, foreground=MUTED, padding=(12, 5), font=FONT,
-                    borderwidth=0, lightcolor=CARD, darkcolor=CARD, bordercolor=CARD)
-    style.map("TNotebook.Tab", background=[("selected", CARD2)],
-              foreground=[("selected", TEXT)],
-              lightcolor=[("selected", CARD2)], darkcolor=[("selected", CARD2)])
+    style.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(14, 7),
+                    font=FONT, borderwidth=0, lightcolor=BG, darkcolor=BG,
+                    bordercolor=BG)
+    style.map("TNotebook.Tab", background=[("selected", CARD)],
+              foreground=[("selected", TEXT), ("active", TEXT)],
+              lightcolor=[("selected", CARD)], darkcolor=[("selected", CARD)],
+              bordercolor=[("selected", CARD)])
     style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT,
-                    font=FONT, rowheight=26, borderwidth=0, relief="flat",
+                    font=FONT, rowheight=27, borderwidth=0, relief="flat",
                     lightcolor=CARD, darkcolor=CARD, bordercolor=CARD)
     style.configure("Treeview.Heading", background=CARD2, foreground=MUTED, font=FONT_SMALL,
                     relief="flat", borderwidth=0,
                     lightcolor=CARD2, darkcolor=CARD2)
     style.map("Treeview.Heading", background=[("active", CARD2)])
-    style.map("Treeview", background=[("selected", ACCENT)])
-    style.configure("Vertical.TScrollbar", background=CARD2, troughcolor=BG,
-                    bordercolor=BG, lightcolor=CARD2, darkcolor=CARD2,
-                    arrowcolor=MUTED, relief="flat", borderwidth=0,
-                    arrowsize=13)
-    style.map("Vertical.TScrollbar", background=[("active", "#3b70c9")],
-              arrowcolor=[("active", TEXT)])
+    style.map("Treeview", background=[("selected", ACCENT)],
+              foreground=[("selected", "#171717")])
+    style.configure("Vertical.TScrollbar", background=CARD2, troughcolor=CARD,
+                    bordercolor=CARD, lightcolor=CARD2, darkcolor=CARD2,
+                    arrowcolor=CARD2, relief="flat", borderwidth=0,
+                    width=10, arrowsize=10)
+    style.map("Vertical.TScrollbar", background=[("active", "#33405a")],
+              arrowcolor=[("active", CARD2)])
     style.configure("TCombobox", fieldbackground=CARD2, background=CARD2, foreground=TEXT,
                     arrowcolor=MUTED)
     style.map("TCombobox",
@@ -7918,13 +7953,15 @@ def run_gui(start_path=None):
     root.option_add("*TCombobox*Entry.selectBackground", ACCENT)
     root.option_add("*TCombobox*Entry.selectForeground", "#171717")
     root.option_add("*TCombobox*Entry.insertBackground", TEXT)
-    style.configure("Ghost.TButton", background="#404040", foreground=TEXT, font=FONT,
+    style.configure("Ghost.TButton", background=CARD2, foreground=TEXT, font=FONT,
                     borderwidth=0, padding=(12, 7))
-    style.map("Ghost.TButton", background=[("active", "#2c3342")])
+    style.map("Ghost.TButton", background=[("active", "#2a3346")])
 
     # header: slim toolbar (About/updates live at bottom-right now)
-    header = ttk.Frame(root, padding=(10, 4))
+    header = ttk.Frame(root, padding=(10, 5))
     header.pack(fill="x")
+    _hsep = tk.Frame(root, bg=BORDER, height=1)
+    _hsep.pack(fill="x")
     try:
         _lg = _local_logo((36, 36))
         if _lg is not None:
@@ -8180,10 +8217,16 @@ def run_gui(start_path=None):
     # bottom no matter how small the window gets
     bottombar = ttk.Frame(root)
     bottombar.pack(fill="x", side="bottom")
+    _bsep = tk.Frame(root, bg=BORDER, height=1)
+    _bsep.pack(fill="x", side="bottom")
     statusvar = tk.StringVar(value="Ready")
+    _statusdot = tk.Canvas(bottombar, width=8, height=8, bg=BG,
+                           highlightthickness=0, bd=0)
+    _statusdot.create_oval(2, 2, 6, 6, fill=ACCENT, outline="")
+    _statusdot.pack(side="left", padx=(12, 0), pady=(5, 0))
     _status_lbl = tk.Label(bottombar, textvariable=statusvar, bg=BG, fg=MUTED,
                            font=FONT_SMALL, anchor="w", justify="left",
-                           padx=12, pady=3)
+                           padx=7, pady=3)
     _status_lbl.pack(side="left", fill="x", expand=True)
     # small About / updates buttons, bottom-right (PKG Sender style)
     updatebtn = mkbtn(bottombar, text="Check updates", style="Ghost.TButton",
@@ -8195,7 +8238,7 @@ def run_gui(start_path=None):
           command=lambda: show_about()).pack(side="right", padx=(0, 4), pady=2)
     # wrap status text on narrow windows instead of clipping it
     bottombar.bind("<Configure>",
-                   lambda e: _status_lbl.config(wraplength=max(200, e.width - 24)))
+                   lambda e: _status_lbl.config(wraplength=max(200, e.width - 42)))
 
     def _kill_children():
         # worker jobs (extract/build) must not outlive the app —
@@ -8234,9 +8277,9 @@ def run_gui(start_path=None):
     body.rowconfigure(0, weight=1)
 
     # ---- hero: cover + title/badges (left) ----
-    left = ttk.Frame(body, style="Card.TFrame", padding=8)
+    left = tk.Frame(body, bg=CARD)
     left.grid(row=0, column=0, sticky="ns", padx=(0, 10))
-    hero = tk.Canvas(left, width=272, height=300, bd=0,
+    hero = tk.Canvas(left, width=272, height=320, bd=0,
                      highlightthickness=0, bg=CARD)
     if has_pil:
         hero.pack(pady=(4, 0))
@@ -8291,8 +8334,7 @@ def run_gui(start_path=None):
         try:
             from PIL import Image as _I, ImageDraw as _ID, ImageTk as _IT
             from PIL import ImageEnhance as _IE, ImageFilter as _IF
-            W, H = 272, 300
-            TXT_BG, TXT_HEX = (26, 26, 30), "#1a1a1e"
+            W, H = 272, 320
             cover = state.get("pil")
             _r = state.get("result") or {}
             _ext = os.path.splitext(str(_r.get("path") or ""))[1].lower()
@@ -8305,16 +8347,18 @@ def run_gui(start_path=None):
             art = None
             if cover is not None:
                 art = cover.convert("RGB").copy()
-                art.thumbnail((198, 198), _I.LANCZOS)
+                art.thumbnail((220, 220), _I.LANCZOS)
             _note = state.get("cover_note") if cover is None else None
             _loading = bool(_note)
+            _pending = _loading and not str(_note).startswith("(")
+            _title = _title_value()
+            _empty = (art is None and not _loading and not _title)
             f = _card_font("bold", 17)
             scratch = _ID.Draw(_I.new("RGB", (8, 8)))
             icon_w = (_fic.width + 8) if _fic is not None else 0
-            lines = _card_wrap(scratch,
-                               _title_value() or "Drop a file or folder here",
+            lines = _card_wrap(scratch, _title or "Drop a file or folder here",
                                f, W - 24 - icon_w, 3)
-            art_h = 198 if _loading else (art.height if art is not None else 0)
+            art_h = 220 if _loading else (art.height if art is not None else 0)
             gap = 12 if (art is not None or _loading) else 0
             text_h = max(26, max(1, len(lines)) * 24 + 4)
             block = art_h + gap + text_h
@@ -8323,10 +8367,38 @@ def run_gui(start_path=None):
             tx = 12 + icon_w
 
             base = _I.new("RGB", (W, H), CARD)
-            _bd = state.get("hero_art")
-            if _bd is not None:
+            if _empty:
+                # idle state: neutral dark gradient + logo, so the empty
+                # hero is a designed card instead of a flat rectangle
+                gd = _ID.Draw(base)
+                for _y in range(H):
+                    _t = _y / max(1, H - 1)
+                    gd.line((0, _y, W, _y),
+                            fill=tuple(int((36, 36, 36)[_i] * (1 - _t)
+                                           + (20, 20, 20)[_i] * _t)
+                                       for _i in range(3)))
+                _lg = _local_logo((58, 58))
+                if _lg is not None:
+                    _lg = _lg.copy()
+                    try:
+                        _a = _lg.getchannel("A").point(
+                            lambda _v: int(_v * 0.92))
+                        _lg.putalpha(_a)
+                    except Exception:
+                        pass
+                    base.paste(_lg, ((W - _lg.width) // 2, 84), _lg)
+                gd = _ID.Draw(base)
+                gd.text((W // 2, 181), "Drop a file or folder here",
+                        font=_card_font("bold", 13), fill=TEXT, anchor="mm")
+                gd.text((W // 2, 203), "or click Open",
+                        font=_card_font("regular", 11), fill=MUTED, anchor="mm")
+                gd.text((W // 2, 226), "PS5 · PS4 · PS3 · PS2 · Switch",
+                        font=_card_font("regular", 9),
+                        fill=(112, 112, 116), anchor="mm")
+            elif state.get("hero_art") is not None:
                 # the game's second picture (pic1/pic0) blurred behind the
                 # cover, exactly like the export card
+                _bd = state["hero_art"]
                 _s = max(W / _bd.width, H / _bd.height)
                 _b = _bd.resize((max(1, int(_bd.width * _s)),
                                  max(1, int(_bd.height * _s))), _I.LANCZOS)
@@ -8379,29 +8451,75 @@ def run_gui(start_path=None):
                 base = _I.composite(vert, grad, fmask.resize((W, H)))
             d = _ID.Draw(base)
             if _loading:
-                d.rounded_rectangle((37, top, 37 + 197, top + 197),
-                                    radius=16, outline=(84, 84, 92), width=1)
-                d.text((136, top + 99), _note,
-                       font=_card_font("bold", 13), fill=MUTED,
+                _bx = (W - 220) // 2
+                d.rounded_rectangle((_bx, top, _bx + 219, top + 219),
+                                    radius=18, fill=(30, 30, 30),
+                                    outline=(72, 72, 76), width=1)
+                _cx, _cy = W // 2, top + 88
+                if _pending:
+                    d.arc((_cx - 15, _cy - 15, _cx + 15, _cy + 15), 30, 330,
+                          fill=ACCENT, width=3)
+                else:
+                    d.ellipse((_cx - 14, _cy - 14, _cx + 14, _cy + 14),
+                              outline=(96, 96, 100), width=2)
+                    d.text((_cx, _cy - 1), "!", font=_card_font("bold", 15),
+                           fill=(144, 144, 150), anchor="mm")
+                d.text((_cx, top + 122), _note,
+                       font=_card_font("bold", 13), fill=TEXT,
                        anchor="mm")
+                d.text((_cx, top + 142),
+                       "fetching artwork" if _pending else "no artwork found",
+                       font=_card_font("regular", 9),
+                       fill=(126, 126, 131), anchor="mm")
             if art is not None:
+                ax = (W - art.width) // 2
+                # soft drop shadow so the cover lifts off the backdrop
+                sh = _I.new("RGBA", (W, H), (0, 0, 0, 0))
+                _ID.Draw(sh).rounded_rectangle(
+                    (ax - 5, top + 5, ax + art.width + 5,
+                     top + art.height + 11),
+                    radius=22, fill=(0, 0, 0, 120))
+                sh = sh.filter(_IF.GaussianBlur(11))
+                base = _I.alpha_composite(base.convert("RGBA"),
+                                          sh).convert("RGB")
                 mask = _I.new("L", art.size, 0)
                 _ID.Draw(mask).rounded_rectangle(
-                    (0, 0, art.width - 1, art.height - 1), radius=16, fill=255)
-                ax = (W - art.width) // 2
+                    (0, 0, art.width - 1, art.height - 1),
+                    radius=16, fill=255)
                 base.paste(art, (ax, top), mask)
-                d.rounded_rectangle((ax, top, ax + art.width - 1,
-                                     top + art.height - 1), radius=16,
-                                    outline=(92, 92, 100), width=1)
+                _ID.Draw(base).rounded_rectangle(
+                    (ax, top, ax + art.width - 1, top + art.height - 1),
+                    radius=16, outline=(112, 112, 116), width=1)
             if _fic is not None:
                 base.paste(_fic, (12, ty - 2), _fic)
-            _bg = base.getpixel((min(W - 2, tx + 2),
-                                 min(H - 2, ty + text_h // 2)))
-            _hex = "#%02x%02x%02x" % _bg
-            _titletext.config(bg=_hex,
-                              height=max(1, min(4, len(lines))))
-            _titletext.place(x=tx, y=ty, width=W - tx - 12, height=text_h)
-            _titletext.lift()
+            # keep the hero a crisp rectangle: no rounded outer card and
+            # no empty corner cut-outs inside the left panel
+            if _empty:
+                try:
+                    _titletext.place_forget()
+                except Exception:
+                    pass
+            else:
+                # blend the caption area into one flat colour so the
+                # selectable title Text does not paint a visible rectangle
+                # over the game-tinted gradient
+                _band = base.getpixel((min(W - 2, tx + 2),
+                                       min(H - 2, ty + text_h // 2)))
+                _b0 = max(0, ty - 8)
+                _bp = base.load()
+                for _y in range(_b0, H):
+                    _t = min(1.0, max(0.0, (_y - _b0) / 8.0))
+                    for _x in range(W):
+                        _c = _bp[_x, _y]
+                        _bp[_x, _y] = tuple(
+                            int(_c[_i] * (1 - _t) + _band[_i] * _t)
+                            for _i in range(3))
+                _hex = "#%02x%02x%02x" % _band
+                _titletext.config(bg=_hex,
+                                  height=max(1, min(4, len(lines))))
+                _titletext.place(x=tx, y=ty, width=W - tx - 12,
+                                 height=text_h)
+                _titletext.lift()
             ph = _IT.PhotoImage(base)
             hero.delete("all")
             hero.create_image(0, 0, anchor="nw", image=ph)
@@ -8628,8 +8746,8 @@ def run_gui(start_path=None):
     nb = ttk.Notebook(right)
     nb.pack(fill="both", expand=True)
     state["notebook"] = nb
-    tab_entries = ttk.Frame(nb)
-    tab_info = ttk.Frame(nb)
+    tab_entries = ttk.Frame(nb, style="Card.TFrame")
+    tab_info = ttk.Frame(nb, style="Card.TFrame")
     nb.add(tab_info, text="  Info  ")
     nb.add(tab_entries, text="  Files  ")
     # Info tab (merged Specs+Details): scrollable; CONTENT ID bar,
@@ -8760,8 +8878,8 @@ def run_gui(start_path=None):
         _lb.pack_forget()
         _blabs.append(_lb)
     state["badge_labels"] = _blabs
-    tab_troph = ttk.Frame(nb)
-    tab_images = ttk.Frame(nb)
+    tab_troph = ttk.Frame(nb, style="Card.TFrame")
+    tab_images = ttk.Frame(nb, style="Card.TFrame")
     nb.add(tab_images, text="  Images  ")
     nb.add(tab_troph, text="  Trophies  ")
     state["troph_tab"] = tab_troph
@@ -12461,6 +12579,15 @@ def run_gui(start_path=None):
                         _hwnd, 20, _ct.byref(_dark), _ct.sizeof(_dark)) != 0:
                     _ct.windll.dwmapi.DwmSetWindowAttribute(
                         _hwnd, 19, _ct.byref(_dark), _ct.sizeof(_dark))
+                # 33 = DWMWA_WINDOW_CORNER_PREFERENCE, 1 = square corners
+                # (2 = round; the anti-aliased round edge looked blurry
+                # against the dark app, so keep the frame a crisp rectangle)
+                try:
+                    _round = _ct.c_int(1)
+                    _ct.windll.dwmapi.DwmSetWindowAttribute(
+                        _hwnd, 33, _ct.byref(_round), _ct.sizeof(_round))
+                except Exception:
+                    pass
 
                 def _dwm_color(value):
                     h = value.lstrip("#")
@@ -12469,7 +12596,7 @@ def run_gui(start_path=None):
 
                 # 35 caption, 36 caption text, 34 window border (Win11 22000+;
                 # older builds simply ignore these)
-                for _attr, _hex in ((35, BG), (36, TEXT), (34, CARD2)):
+                for _attr, _hex in ((35, BG), (36, TEXT), (34, BORDER)):
                     try:
                         _col = _dwm_color(_hex)
                         _ct.windll.dwmapi.DwmSetWindowAttribute(
@@ -12498,6 +12625,10 @@ def run_gui(start_path=None):
             if not _frame_dark:
                 _dark_frame()
             root.update()  # first map must complete for a valid HWND
+            try:
+                _dark_frame()  # re-apply once mapped (some builds need it)
+            except Exception:
+                pass
             # Windows adds a hidden resize border around the frame; correct
             # the few-pixel offset while the window is still transparent.
             _nudge_window_center(root)
