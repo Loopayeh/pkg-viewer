@@ -6,7 +6,7 @@ import os
 import struct
 import sys
 
-APP_VERSION = "v1.20.4"  # bump on every release - the updater compares this
+APP_VERSION = "v1.20.5"  # bump on every release - the updater compares this
 UPDATE_REPO = "Loopayeh/pkg-viewer"
 SUPPORT_ADDR = "0x839a30D52Ef7D2b53e818b9931efd7FE6F472e50"  # USDT (BEP-20)
 SUPPORT_URL = ("https://link.trustwallet.com/send?coin=20000714&address="
@@ -8358,7 +8358,7 @@ def run_gui(start_path=None):
             _ext = os.path.splitext(str(_r.get("path") or ""))[1].lower()
             _fmt = {".pkg": "pkg", ".nsp": "nsp", ".xci": "xci",
                     ".exfat": "exfat", ".ffpkg": "ffpkg",
-                    ".ffpfsc": "ffpfsc"}.get(_ext, "")
+                    ".ffpfsc": "ffpfsc", ".iso": "iso"}.get(_ext, "")
             _fic = _format_icon_image(_fmt, (28, 28)) if _fmt else None
             if _fic is not None:
                 _fic = _fic.convert("RGBA")
@@ -11356,7 +11356,7 @@ def run_gui(start_path=None):
             ext = os.path.splitext(str(r.get("path") or ""))[1].lower()
             fmt = {".pkg": "pkg", ".nsp": "nsp", ".xci": "xci",
                    ".exfat": "exfat", ".ffpkg": "ffpkg",
-                   ".ffpfsc": "ffpfsc"}.get(ext, "")
+                   ".ffpfsc": "ffpfsc", ".iso": "iso"}.get(ext, "")
             card = build_square_card(
                 title, cover=state.get("pil"), backdrop=_second_picture(r),
                 platform=plat, region=str(rows.get("Region", "") or ""),
@@ -11417,7 +11417,7 @@ def run_gui(start_path=None):
             _ext = os.path.splitext(str(r.get("path") or ""))[1].lower()
             _fmt = {".pkg": "pkg", ".nsp": "nsp", ".xci": "xci",
                     ".exfat": "exfat", ".ffpkg": "ffpkg",
-                    ".ffpfsc": "ffpfsc"}.get(_ext, "")
+                    ".ffpfsc": "ffpfsc", ".iso": "iso"}.get(_ext, "")
             _bd = None
             if glass:
                 # the game's second picture (pic1/pic0/pic2) becomes the
@@ -11532,7 +11532,7 @@ def run_gui(start_path=None):
             _ext = os.path.splitext(p)[1].lower()
             _fmt = {".ffpkg": "ffpkg", ".ffpfsc": "ffpfsc",
                     ".exfat": "exfat", ".pkg": "pkg",
-                    ".nsp": "nsp", ".xci": "xci"}.get(_ext, "")
+                    ".nsp": "nsp", ".xci": "xci", ".iso": "iso"}.get(_ext, "")
             _fl = state.get("fmtlabel")
             if _fl is not None:
                 if _fmt and has_pil:
