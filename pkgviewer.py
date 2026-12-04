@@ -224,6 +224,44 @@ def _rbtn_face_image(w, h, radius, color, stroke=None, color2=None):
     return img.resize((w, h), _PILImage.LANCZOS)
 
 
+def _pill_face_image(w, h, radius, color):
+    """Small 3D pill face: soft top light, darker base, inner bevel."""
+    s = 3
+    W, H = w * s, h * s
+    img = _PILImage.new("RGBA", (W, H), (0, 0, 0, 0))
+    mask = _PILImage.new("L", (W, H), 0)
+    _PILDraw.Draw(mask).rounded_rectangle(
+        [0, 0, W - 1, H - 1], radius=radius * s, fill=255)
+
+    c = _PILImageColor.getrgb(color)
+    top = tuple(min(255, int(v + (255 - v) * 0.20)) for v in c)
+    bot = tuple(max(0, int(v * 0.82)) for v in c)
+    grad = _PILImage.new("RGB", (1, H))
+    gd = _PILDraw.Draw(grad)
+    for y in range(H):
+        t = y / max(1, H - 1)
+        gd.point((0, y), tuple(int(top[i] + (bot[i] - top[i]) * t)
+                               for i in range(3)))
+    img.paste(grad.resize((W, H), _PILImage.BILINEAR), (0, 0), mask)
+
+    # 1px light catch on top, 1px shade at the bottom
+    lines = _PILImage.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = _PILDraw.Draw(lines)
+    ld.line([radius * s, s, W - radius * s, s],
+            fill=(255, 255, 255, 90), width=s)
+    ld.line([radius * s, H - 2 * s, W - radius * s, H - 2 * s],
+            fill=(0, 0, 0, 85), width=s)
+    img = _PILImage.alpha_composite(img, lines)
+
+    edge = _PILImage.new("RGBA", (W, H), (0, 0, 0, 0))
+    _PILDraw.Draw(edge).rounded_rectangle(
+        [0, 0, W - 1, H - 1], radius=radius * s,
+        outline=(0, 0, 0, 60), width=s)
+    img = _PILImage.alpha_composite(img, edge)
+    img.putalpha(mask)
+    return img.resize((w, h), _PILImage.LANCZOS)
+
+
 class RoundedButton(_tk.Button):
     """tk.Button with a rounded-rectangle face rendered by PIL.
 
@@ -459,7 +497,7 @@ class PillLabel(_tk.Label):
         lh = self._font.metrics("linespace")
         w = max(tw + 2 * self._padx, 2 * self._radius + 10)
         h = lh + 2 * self._pady
-        self._pil = _rbtn_face_image(w, h, self._radius, self._face)
+        self._pil = _pill_face_image(w, h, self._radius, self._face)
         self._img = _PILImageTk.PhotoImage(self._pil)
         try:
             super().configure(image=self._img, compound="center",
@@ -11920,16 +11958,20 @@ def run_gui(start_path=None):
         # so they are never buried below the fold.
         try:
             _pl = r.get("patch_lines") or []
-            if _pl:
-                _uptxt = "  •  ".join(_pl)
-                state["updvar"].set(_uptxt)
+            _uptxt = "  •  ".join(_pl) if _pl else ""
+            state["updvar"].set(_uptxt)
+            # Only open the updates row when the game is actually behind
+            # the latest patch. "up to date" / "unknown" keeps the old,
+            # compact layout (the version is already in the grid).
+            _has_update = any(("behind latest" in str(_x).lower() or
+                               "update available" in str(_x).lower())
+                              for _x in _pl)
+            if _pl and _has_update:
                 try:
-                    state["updentry"].config(
-                        fg="#10b981" if "up to date" in _uptxt.lower()
-                        else "#f0b429")
+                    state["updentry"].config(fg="#f0b429")
                 except Exception:
                     pass
-                state["updrow"].pack(fill="x", pady=(0, 2),
+                state["updrow"].pack(fill="x", pady=(0, 0),
                                      after=state.get("specbox"))
             else:
                 state["updrow"].pack_forget()
@@ -12399,13 +12441,12 @@ def run_gui(start_path=None):
             return
         if not latest:
             return
-        line1 = f"Latest TU = v{latest} ({count} known)"
-        if own_ver:
-            line1 += (" — up to date"
-                      if own_ver.strip().lower() == ("v" + latest).lower()
-                      else " — behind latest")
+        if own_ver and own_ver.strip().lower() == ("v" + latest).lower():
+            line1 = f"TU v{latest} — up to date"
+        elif own_ver:
+            line1 = f"TU v{latest} — update available"
         else:
-            line1 += " — XEX version unknown"
+            line1 = f"TU v{latest} — version unknown"
         r["patch_lines"] = [line1]
         refresh_details()
 
@@ -12429,17 +12470,17 @@ def run_gui(start_path=None):
             return
         if not latest:
             return
-        ago = _ago(date)
-        line1 = f"Latest patch = {latest} ({count} known)"
+        line1 = f"Patch {latest}"
         if date:
-            line1 += f" — {date[:10]}" + (f" ({ago})" if ago else "")
+            line1 += f" — {date[:10]}"
         # verdict only: the PKG version itself already lives in the
         # grid (VERSION), so repeating it here would duplicate it.
-        if own_ver:
-            line1 += (" — up to date" if own_ver.strip() == latest.strip()
-                      else " — behind latest")
+        if own_ver and own_ver.strip() == latest.strip():
+            line1 += " — up to date"
+        elif own_ver:
+            line1 += " — update available"
         else:
-            line1 += " — PKG version unknown (encrypted)"
+            line1 += " — version unknown"
         r["patch_lines"] = [line1]
         refresh_details()
 
