@@ -6468,12 +6468,12 @@ def build_clean_name(result, parts=None):
 
 # Rename presets: (id, label, pattern). pattern None = the clean-name ticks.
 BATCH_PRESETS = (
-    ("clean", "Clean name (Title - Title ID - vVersion - Region)", None),
+    ("clean", "Recommended (Title - ID - Version - Region)", None),
     ("tid", "Title ID only", "{tid}"),
-    ("cid", "Content ID", "{cid}"),
-    ("append", "Append [Title ID] to original", "{orig} [{tid}]"),
+    ("cid", "Content ID only", "{cid}"),
+    ("append", "Original name + [Title ID]", "{orig} [{tid}]"),
 )
-BATCH_CUSTOM_LABEL = "Custom pattern"
+BATCH_CUSTOM_LABEL = "Custom pattern..."
 NAME_TOKENS = ("title", "tid", "cid", "version", "region", "type", "orig")
 
 
@@ -7577,32 +7577,43 @@ if _TK_OK:
             self._checks = []
             self._inc_vars = {}
 
-            row = _tk.Frame(self, bg=BG)
-            row.pack(fill="x")
-            _tk.Label(row, text="Name:", bg=BG, fg=MUTED,
+            self.grid_columnconfigure(0, weight=1)
+
+            style = _tk.Frame(self, bg=BG)
+            style.grid(row=0, column=0, sticky="ew")
+            _tk.Label(style, text="Naming style:", bg=BG, fg=MUTED,
                       font=FONT_SMALL).pack(side="left")
             self._preset_var = _tk.StringVar(value=preset_label_for_id(pid))
             self._preset_box = _ttk.Combobox(
-                row, textvariable=self._preset_var, state="readonly",
-                values=preset_labels(), width=38, font=FONT_SMALL)
+                style, textvariable=self._preset_var, state="readonly",
+                values=preset_labels(), width=46, font=FONT_SMALL)
             self._preset_box.pack(side="left", padx=(8, 0))
+
+            self._pattern_row = _tk.Frame(self, bg=BG)
+            self._pattern_row.grid(row=1, column=0, sticky="ew", pady=(5, 0))
+            _tk.Label(self._pattern_row, text="Pattern:", bg=BG, fg=MUTED,
+                      font=FONT_SMALL).pack(side="left")
             self._pat_var = _tk.StringVar(
                 value=(self._custom_text if pid == "custom"
                        else (preset_pattern(pid) or "")))
             self._pat_entry = _tk.Entry(
-                row, textvariable=self._pat_var, width=24, bg=CARD, fg=TEXT,
-                insertbackground=TEXT, disabledbackground=CARD,
+                self._pattern_row, textvariable=self._pat_var, bg=CARD,
+                fg=TEXT, insertbackground=TEXT, disabledbackground=CARD,
                 disabledforeground=MUTED, relief="flat",
-                highlightthickness=0, font=FONT_SMALL)
-            self._pat_entry.pack(side="left", padx=(8, 0))
+                highlightthickness=1, highlightbackground=BORDER,
+                highlightcolor=ACCENT, font=FONT_SMALL)
+            self._pat_entry.pack(side="left", fill="x", expand=True,
+                                 padx=(8, 0))
 
-            chiprow = _tk.Frame(self, bg=BG)
-            chiprow.pack(fill="x", pady=(3, 0))
+            self._chiprow = _tk.Frame(self, bg=BG)
+            self._chiprow.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+            _tk.Label(self._chiprow, text="Insert:", bg=BG, fg=MUTED,
+                      font=FONT_SMALL).pack(side="left")
             for tok in NAME_TOKENS:
-                chip = _tk.Label(chiprow, text="{" + tok + "}", bg=CARD2,
-                                 fg=TEXT, font=FONT_SMALL, padx=5, pady=1,
-                                 cursor="hand2")
-                chip.pack(side="left", padx=(0, 5))
+                chip = _tk.Label(self._chiprow, text="{" + tok + "}",
+                                 bg=CARD2, fg=TEXT, font=FONT_SMALL,
+                                 padx=5, pady=1, cursor="hand2")
+                chip.pack(side="left", padx=(5, 0))
                 chip.bind("<Button-1>",
                           lambda _e, t=tok: self._insert_token(t))
                 chip.bind("<Enter>", lambda _e, c=chip: c.config(bg=CARD))
@@ -7611,20 +7622,21 @@ if _TK_OK:
             self._hint_var = _tk.StringVar(value="")
             self._hint = _tk.Label(self, textvariable=self._hint_var, bg=BG,
                                    fg=MUTED, font=FONT_SMALL, anchor="w",
-                                   justify="left")
-            self._hint.pack(fill="x", pady=(2, 0))
+                                   justify="left", wraplength=520)
+            self._hint.grid(row=3, column=0, sticky="ew", pady=(3, 0))
+            self._hint.grid_remove()
 
+            self._include_row = _tk.Frame(self, bg=BG)
+            self._include_row.grid(row=4, column=0, sticky="ew", pady=(5, 0))
+            _tk.Label(self._include_row, text="Include in name:", bg=BG,
+                      fg=MUTED, font=FONT_SMALL).pack(side="left")
             if with_include:
-                part = _tk.Frame(self, bg=BG)
-                part.pack(fill="x", pady=(4, 0))
-                _tk.Label(part, text="Include:", bg=BG, fg=MUTED,
-                          font=FONT_SMALL).pack(side="left")
                 for key, lbl in NAME_PARTS:
                     var = _tk.BooleanVar(value=bool(inc.get(key, True)))
                     self._inc_vars[key] = var
                     chk = _tk.Checkbutton(
-                        part, text=lbl, variable=var, bg=BG, fg=TEXT,
-                        selectcolor=CARD2, activebackground=BG,
+                        self._include_row, text=lbl, variable=var, bg=BG,
+                        fg=TEXT, selectcolor=CARD2, activebackground=BG,
                         activeforeground=TEXT, font=FONT_SMALL,
                         command=self._on_check)
                     chk.pack(side="left", padx=(8, 0))
@@ -7655,25 +7667,29 @@ if _TK_OK:
 
         def set_hint(self, text="", color=None):
             try:
-                self._hint_var.set(text or "")
+                _text = text or ""
+                self._hint_var.set(_text)
                 self._hint.config(fg=color or MUTED)
+                if _text:
+                    self._hint.grid()
+                else:
+                    self._hint.grid_remove()
             except Exception:
                 pass
 
         # -- events --
         def _sync_states(self):
             pid = self.preset_id()
-            try:
-                self._pat_entry.config(
-                    state="normal" if pid == "custom" else "disabled")
-            except Exception:
-                pass
-            for chk in self._checks:
-                try:
-                    chk.config(state="normal" if pid == "clean"
-                               else "disabled")
-                except Exception:
-                    pass
+            if pid == "custom":
+                self._pattern_row.grid()
+                self._chiprow.grid()
+            else:
+                self._pattern_row.grid_remove()
+                self._chiprow.grid_remove()
+            if pid == "clean" and self._checks:
+                self._include_row.grid()
+            else:
+                self._include_row.grid_remove()
 
         def _emit(self):
             if self._on_change:
@@ -10549,45 +10565,95 @@ def run_gui(start_path=None):
         dlg.transient(root)
         dlg.grab_set()
         dlg.resizable(False, False)
-        tk.Label(dlg, text="Old name:", bg=BG, fg=MUTED,
-                 font=FONT_SMALL, anchor="w").pack(fill="x", padx=14, pady=(12, 0))
-        tk.Label(dlg, text=os.path.basename(old_path), bg=BG, fg=TEXT,
-                 font=FONT, anchor="w", wraplength=440,
-                 justify="left").pack(fill="x", padx=14)
+        try:
+            if os.path.isfile(_ic):
+                dlg.iconbitmap(_ic)
+        except Exception:
+            pass
+        tk.Label(dlg, text="Current name:", bg=BG, fg=MUTED,
+                 font=FONT_SMALL, anchor="w").pack(fill="x", padx=16,
+                                                   pady=(14, 0))
+        tk.Label(dlg, text=os.path.basename(old_path), bg=CARD, fg=TEXT,
+                 font=FONT, anchor="w", wraplength=540, justify="left",
+                 padx=8, pady=6, highlightthickness=1,
+                 highlightbackground=BORDER).pack(fill="x", padx=16,
+                                                  pady=(2, 10))
         tk.Label(dlg, text="New name:", bg=BG, fg=MUTED,
-                 font=FONT_SMALL, anchor="w").pack(fill="x", padx=14, pady=(10, 0))
+                 font=FONT_SMALL, anchor="w").pack(fill="x", padx=16)
         namevar = tk.StringVar(
             value=((_base + ext) if _base else os.path.basename(old_path)))
         entry = tk.Entry(dlg, textvariable=namevar, bg=CARD2, fg=TEXT,
-                         font=FONT_MID, width=52, insertbackground=TEXT)
-        entry.pack(fill="x", padx=14, pady=(2, 4))
+                         font=FONT_MID, width=60, insertbackground=TEXT,
+                         relief="flat", highlightthickness=1,
+                         highlightbackground=BORDER,
+                         highlightcolor=ACCENT)
+        entry.pack(fill="x", padx=16, pady=(2, 0))
+        tk.Label(dlg, text="You can edit this name before renaming.",
+                 bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w").pack(
+                     fill="x", padx=16, pady=(3, 0))
+        tk.Frame(dlg, bg=BORDER, height=1).pack(fill="x", padx=16,
+                                                 pady=(8, 8))
+
+        def _hint_for_missing(_miss):
+            _other = [m for m in _miss if m.upper() != "TYPE"]
+            if _other:
+                bar.set_hint("Missing " + ", ".join(_other) +
+                             " - choose another style or edit the name.",
+                             "#e9b36a")
+            else:
+                bar.set_hint("Type is empty for base games; only "
+                             "Update/DLC have it.", "#e9b36a")
 
         def _refresh_name(*_a):
+            try:
+                msgvar.set("")
+                msg.config(fg=MUTED)
+            except Exception:
+                pass
             _pat = bar.pattern()
             _bad = bar.unknown_tokens()
             if _bad:
-                bar.set_hint("unknown token: " +
+                bar.set_hint("Unknown token: " +
                              ", ".join("{%s}" % t for t in _bad), "#e17b7b")
                 return
             if bar.preset_id() == "custom" and _pat == "":
-                bar.set_hint("Type a pattern or click a token — "
-                             "e.g. {title} - {tid}")
+                bar.set_hint("Type a pattern or click a token - "
+                             "e.g. {title} - {tid}", "#e9b36a")
                 return
             _b, _miss = suggest_base_name(r, _pat, bar.include(), old_path)
             if _b:
                 namevar.set((_b + ("" if is_dir else ext)).strip())
-                bar.set_hint("")
+                if _miss:
+                    _hint_for_missing(_miss)
+                else:
+                    bar.set_hint("")
             else:
-                bar.set_hint(("missing " + ", ".join(_miss)) if _miss
-                             else "not enough info for this pattern",
+                bar.set_hint(("Missing " + ", ".join(_miss)) if _miss
+                             else "Not enough info for this pattern",
                              "#e9b36a")
 
         bar = NamePatternBar(dlg, on_change=_refresh_name)
-        bar.pack(fill="x", padx=14, pady=(2, 0))
-        bar.set_hint(("missing " + ", ".join(_miss0)) if _miss0 else "")
+        bar.pack(fill="x", padx=16)
+        _bad0 = bar.unknown_tokens()
+        if _bad0:
+            bar.set_hint("Unknown token: " +
+                         ", ".join("{%s}" % t for t in _bad0), "#e17b7b")
+        elif _miss0:
+            _hint_for_missing(_miss0)
+
         msgvar = tk.StringVar(value="")
-        tk.Label(dlg, textvariable=msgvar, bg=BG, fg="#e17b7b",
-                 font=FONT_SMALL, anchor="w").pack(fill="x", padx=14)
+        msg = tk.Label(dlg, textvariable=msgvar, bg=BG, fg=MUTED,
+                       font=FONT_SMALL, anchor="w", justify="left",
+                       wraplength=540)
+        msg.pack(fill="x", padx=16, pady=(6, 0))
+
+        def _set_msg(text, color=MUTED):
+            msgvar.set(text)
+            try:
+                msg.config(fg=color)
+            except Exception:
+                pass
+
         entry.focus_set()
         entry.select_range(0, "end")
 
@@ -10595,28 +10661,28 @@ def run_gui(start_path=None):
             try:
                 root.clipboard_clear()
                 root.clipboard_append(namevar.get().strip())
-                msgvar.set("Copied to clipboard")
+                _set_msg("Name copied to clipboard", "#10b981")
             except Exception as ex:
-                msgvar.set(f"Copy failed: {ex}")
+                _set_msg(f"Copy failed: {ex}", "#e17b7b")
 
         def _do_rename():
             new_name = sanitize_filename_part(namevar.get(), limit=200)
             if not new_name:
-                msgvar.set("Name is empty")
+                _set_msg("Name is empty", "#e17b7b")
                 return
             if not is_dir and "." not in new_name and ext:
                 new_name += ext
             new_path = os.path.join(os.path.dirname(old_path), new_name)
             if os.path.normcase(new_path) == os.path.normcase(old_path):
-                msgvar.set("Name unchanged")
+                _set_msg("That is already the current name", "#e9b36a")
                 return
             if os.path.exists(new_path):
-                msgvar.set("A file with this name already exists")
+                _set_msg("A file with this name already exists", "#e17b7b")
                 return
             try:
                 os.rename(old_path, new_path)
             except Exception as ex:
-                msgvar.set(f"Error: {ex}")
+                _set_msg(f"Error: {ex}", "#e17b7b")
                 return
             r["path"] = new_path
             pathvar.set(os.path.basename(new_path))
@@ -10626,16 +10692,16 @@ def run_gui(start_path=None):
             dlg.destroy()
 
         btns = tk.Frame(dlg, bg=BG)
-        btns.pack(fill="x", padx=14, pady=(6, 14))
+        btns.pack(fill="x", padx=16, pady=(8, 14))
+        mkbtn(btns, text="Copy name", style="Ghost.TButton",
+              command=_do_copy).pack(side="left")
         mkbtn(btns, text="Rename", style="Accent.TButton",
-              command=_do_rename).pack(side="left")
-        mkbtn(btns, text="Copy", style="Ghost.TButton",
-              command=_do_copy).pack(side="left", padx=(8, 0))
+              command=_do_rename).pack(side="right")
         mkbtn(btns, text="Cancel", style="Ghost.TButton",
-              command=dlg.destroy).pack(side="right")
-        _center_on_root(dlg)
-        dlg.bind("<Return>", lambda _e: _do_rename())
+              command=dlg.destroy).pack(side="right", padx=(0, 8))
+        entry.bind("<Return>", lambda _e: _do_rename())
         dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        _center_on_root(dlg)
 
     def show_batch(files):        # single app folder / non-package file keeps the old load behavior —
         # unless the folder actually holds game files (then batch-scan it)

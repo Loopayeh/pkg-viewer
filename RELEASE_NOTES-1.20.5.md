@@ -4,6 +4,7 @@
 - New ISO icon for PS2/PS3 disc images (.iso); optional in Setup, off by default
 - ISO files keep the Windows mount behaviour; only the icon changes
 - Change any icon later from the "File icons..." button in the installed app
+- Clearer Rename dialog with a live name preview and a recommended style
 - .iso files show the ISO badge inside the app
 - 3D info pills; the updates row opens only when a newer patch is available
 
