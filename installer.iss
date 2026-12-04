@@ -26,7 +26,9 @@ WizardStyle=modern
 ; SignedUninstallerDir=dist
 
 [Files]
-Source: "dist\PKGViewer.exe"; DestDir: "{app}"; Flags: ignoreversion
+; onedir layout: no 37 MB self-extract on every launch, so the app opens
+; in well under a second on a warm start (the portable single exe stays).
+Source: "dist\PKGViewer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "assets\icons\pkg.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "assets\icons\exfat.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
 Source: "assets\icons\ffpfsc.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
