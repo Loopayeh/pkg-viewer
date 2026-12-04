@@ -8491,7 +8491,8 @@ def run_gui(start_path=None):
                     (ax, top, ax + art.width - 1, top + art.height - 1),
                     radius=16, outline=(112, 112, 116), width=1)
             # keep the hero a crisp rectangle: no rounded outer card and
-            # no empty corner cut-outs inside the left panel            if _empty:
+            # no empty corner cut-outs inside the left panel
+            if _empty:
                 try:
                     _titletext.place_forget()
                 except Exception:
