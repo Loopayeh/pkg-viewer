@@ -1,8 +1,9 @@
 # PKG Viewer 1.20.5
 
 - New 3D file-type icons for PKG, NSP, XCI, exFAT, FFPFSC and FFPKG
-- New ISO icon for PS2/PS3 disc images (.iso)
+- New ISO icon for PS2/PS3 disc images (.iso); optional in Setup, off by default
 - ISO files keep the Windows mount behaviour; only the icon changes
+- Change any icon later from the "File icons..." button in the installed app
 - .iso files show the ISO badge inside the app
 - 3D info pills; the updates row opens only when a newer patch is available
 

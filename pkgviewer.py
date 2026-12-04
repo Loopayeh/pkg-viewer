@@ -7871,6 +7871,147 @@ def _format_icon_image(name, size=(28, 28)):
         return None
 
 
+# Explorer icon manager (Windows, installed build). The Setup writes these
+# same HKCU values; this lets the user change them later without reinstalling.
+# name, extension, ProgID (None = extension-level icon), label, description
+_FILE_ICON_ITEMS = (
+    ("pkg", ".pkg", "Loopayeh.PKGViewer.pkg", "PKG",
+     "PlayStation package (.pkg)"),
+    ("exfat", ".exfat", "Loopayeh.PKGViewer.exfat", "exFAT",
+     "PS5 game image (.exfat)"),
+    ("ffpfsc", ".ffpfsc", "Loopayeh.PKGViewer.ffpfsc", "FFPFSC",
+     "PS5 compressed image (.ffpfsc)"),
+    ("ffpkg", ".ffpkg", "Loopayeh.PKGViewer.ffpkg", "FFPKG",
+     "PS5 game image (.ffpkg)"),
+    ("nsp", ".nsp", "Loopayeh.PKGViewer.nsp", "NSP",
+     "Switch package (.nsp)"),
+    ("xci", ".xci", "Loopayeh.PKGViewer.xci", "XCI",
+     "Switch game image (.xci)"),
+    ("iso", ".iso", None, "ISO",
+     "All .iso files; Windows still mounts them"),
+)
+
+
+def _file_icon_dir():
+    """Folder with the installed .ico files, or None (portable/temp build)."""
+    if os.name != "nt":
+        return None
+    if getattr(sys, "frozen", False):
+        # onedir/Setup build: icons live next to PKGViewer.exe
+        d = os.path.join(os.path.dirname(sys.executable), "icons")
+    else:
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "assets", "icons")
+    return d if os.path.isfile(os.path.join(d, "pkg.ico")) else None
+
+
+def _file_icon_key(item):
+    """Registry key that holds this type's Explorer icon."""
+    name, ext, progid = item[0], item[1], item[2]
+    if progid:
+        return r"Software\Classes\%s\DefaultIcon" % progid
+    return r"Software\Classes\%s\DefaultIcon" % ext
+
+
+def _reg_get_default(path):
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            value, _kind = winreg.QueryValueEx(k, "")
+        return str(value or "")
+    except Exception:
+        return ""
+
+
+def _reg_set_default(path, value):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
+        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, value)
+
+
+def _reg_del_default(path):
+    try:
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0,
+                                winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, "")
+        except Exception:
+            pass
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def _icon_path_matches(value, icon_path):
+    """True when a DefaultIcon value still points at our own .ico file."""
+    raw = str(value or "").strip()
+    if not raw:
+        return False
+    raw = raw.split(",", 1)[0].strip().strip('"')
+    try:
+        return (os.path.normcase(os.path.abspath(raw)) ==
+                os.path.normcase(os.path.abspath(icon_path)))
+    except Exception:
+        return False
+
+
+def _file_icon_state(name, icon_dir):
+    for item in _FILE_ICON_ITEMS:
+        if item[0] == name:
+            icon = os.path.join(icon_dir, name + ".ico")
+            return _icon_path_matches(
+                _reg_get_default(_file_icon_key(item)), icon)
+    return False
+
+
+def _refresh_explorer_icons():
+    try:
+        import ctypes
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
+    except Exception:
+        pass
+
+
+def _apply_file_icons(selected, icon_dir):
+    """Write/remove the chosen icon values. Returns a list of error strings."""
+    errors = []
+    for item in _FILE_ICON_ITEMS:
+        name = item[0]
+        icon = os.path.join(icon_dir, name + ".ico")
+        key = _file_icon_key(item)
+        want = bool(selected.get(name))
+        try:
+            if want:
+                if not os.path.isfile(icon):
+                    errors.append("%s icon file is missing" % name.upper())
+                    continue
+                _reg_set_default(key, icon + ",0")
+                if name == "iso":
+                    # keep the Open With ProgID icon in sync with the
+                    # extension-level icon the user just enabled
+                    _reg_set_default(
+                        r"Software\Classes\Loopayeh.PKGViewer.iso\DefaultIcon",
+                        icon + ",0")
+            else:
+                if name == "iso":
+                    # .iso\DefaultIcon is shared: only remove it while it is
+                    # still ours, never wipe another app's ISO icon
+                    if _icon_path_matches(_reg_get_default(key), icon):
+                        _reg_del_default(key)
+                    _reg_del_default(
+                        r"Software\Classes\Loopayeh.PKGViewer.iso\DefaultIcon")
+                else:
+                    _reg_del_default(key)
+        except Exception as exc:
+            errors.append("%s: %s" % (name.upper(), exc))
+    _refresh_explorer_icons()
+    return errors
+
+
 def run_gui(start_path=None):
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
@@ -8288,10 +8429,20 @@ def run_gui(start_path=None):
     updatebtn = mkbtn(bottombar, text="Check updates", style="Ghost.TButton",
                       bg=BG, font=(FONT[0], 8),
                       command=lambda: check_updates(manual=True))
-    updatebtn.pack(side="right", padx=(0, 8), pady=2)
-    mkbtn(bottombar, text="About", style="Ghost.TButton", bg=BG,
-          font=(FONT[0], 8),
-          command=lambda: show_about()).pack(side="right", padx=(0, 4), pady=2)
+    aboutbtn = mkbtn(bottombar, text="\u2139  About", style="Ghost.TButton",
+                     bg=BG, font=(FONT[0], 8),
+                     command=lambda: show_about())
+    iconbtn = None
+    if _file_icon_dir():
+        iconbtn = mkbtn(bottombar, text="\u2699  File icons...",
+                        style="Ghost.TButton", bg=BG, font=(FONT[0], 8),
+                        command=lambda: show_file_icons())
+    # pack right-to-left so the visual order is:
+    # Check updates | File icons... | About   (About stays last)
+    aboutbtn.pack(side="right", padx=(0, 10), pady=2)
+    if iconbtn is not None:
+        iconbtn.pack(side="right", padx=(0, 10), pady=2)
+    updatebtn.pack(side="right", padx=(0, 14), pady=2)
     # wrap status text on narrow windows instead of clipping it
     bottombar.bind("<Configure>",
                    lambda e: _status_lbl.config(wraplength=max(200, e.width - 42)))
@@ -9997,6 +10148,107 @@ def run_gui(start_path=None):
             _aw, _ah = _ab.winfo_width(), _ab.winfo_height()
             _ab.geometry("+%d+%d" % (_rx + (_rw - _aw) // 2,
                                      _ry + (_rh - _ah) // 2))
+        except Exception:
+            pass
+
+    def show_file_icons():
+        """Toggle the Explorer icons for the supported file types."""
+        if os.name != "nt":
+            return
+        _idir = _file_icon_dir()
+        if not _idir:
+            messagebox.showinfo(
+                "File icons",
+                "Explorer file icons are available in the installed version.\n\n"
+                "Run the PKG Viewer Setup to install them; the portable exe "
+                "does not write icons to Windows.", parent=root)
+            return
+        dlg = tk.Toplevel(root)
+        dlg.title("File icons")
+        dlg.configure(bg=BG)
+        dlg.transient(root)
+        dlg.grab_set()
+        dlg.resizable(False, False)
+        try:
+            if os.path.isfile(_ic):
+                dlg.iconbitmap(_ic)
+        except Exception:
+            pass
+        wrap = tk.Frame(dlg, bg=BG, padx=20, pady=16)
+        wrap.pack(fill="both", expand=True)
+        tk.Label(wrap, text="Explorer file icons", bg=BG, fg=TEXT,
+                 font=FONT, anchor="w").pack(fill="x")
+        tk.Label(wrap,
+                 text="Choose which file types use the PKG Viewer 3D icon. "
+                      "Only the Explorer icon changes; files still open "
+                      "the same way.",
+                 bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w",
+                 justify="left", wraplength=540).pack(fill="x", pady=(3, 12))
+        grid = tk.Frame(wrap, bg=BG)
+        grid.pack(fill="x")
+        vars_ = {}
+        for row, item in enumerate(_FILE_ICON_ITEMS):
+            name, ext, progid, label, desc = item
+            var = tk.BooleanVar(value=_file_icon_state(name, _idir))
+            vars_[name] = var
+            tk.Checkbutton(
+                grid, text=label, variable=var, bg=BG, fg=TEXT,
+                selectcolor=CARD2, activebackground=BG,
+                activeforeground=TEXT, font=(FONT[0], 10, "bold"),
+                anchor="w", bd=0, highlightthickness=0).grid(
+                    row=row, column=0, sticky="w", padx=(0, 16), pady=2)
+            tk.Label(grid, text=desc, bg=BG, fg=MUTED,
+                     font=FONT_SMALL, anchor="w").grid(
+                         row=row, column=1, sticky="w", pady=2)
+        tk.Label(wrap,
+                 text="Open With entries and file associations are not "
+                      "changed. ISO files still mount with a double-click.",
+                 bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w",
+                 justify="left", wraplength=540).pack(fill="x", pady=(12, 0))
+        msgvar = tk.StringVar(value="")
+        tk.Label(wrap, textvariable=msgvar, bg=BG, fg="#e17b7b",
+                 font=FONT_SMALL, anchor="w", justify="left",
+                 wraplength=540).pack(fill="x", pady=(6, 0))
+        btns = tk.Frame(wrap, bg=BG)
+        btns.pack(fill="x", pady=(10, 0))
+
+        def _set_all(value):
+            for _v in vars_.values():
+                _v.set(value)
+            msgvar.set("")
+
+        mkbtn(btns, text="Select all", style="Ghost.TButton", bg=BG,
+              font=(FONT[0], 8),
+              command=lambda: _set_all(True)).pack(side="left")
+        mkbtn(btns, text="Clear all", style="Ghost.TButton", bg=BG,
+              font=(FONT[0], 8),
+              command=lambda: _set_all(False)).pack(side="left", padx=(6, 0))
+
+        def _apply():
+            _errs = _apply_file_icons(
+                {k: v.get() for k, v in vars_.items()}, _idir)
+            if _errs:
+                msgvar.set("Could not update: " + "; ".join(_errs))
+                return
+            try:
+                statusvar.set("File icons updated")
+            except Exception:
+                pass
+            dlg.after(180, dlg.destroy)
+
+        mkbtn(btns, text="Cancel", style="Ghost.TButton", bg=BG,
+              font=(FONT[0], 8),
+              command=dlg.destroy).pack(side="right")
+        mkbtn(btns, text="Apply", style="Accent.TButton", bg=BG,
+              font=(FONT[0], 8),
+              command=_apply).pack(side="right", padx=(0, 6))
+        try:
+            dlg.update_idletasks()
+            _rx, _ry = root.winfo_x(), root.winfo_y()
+            _rw, _rh = root.winfo_width(), root.winfo_height()
+            _dw, _dh = dlg.winfo_width(), dlg.winfo_height()
+            dlg.geometry("+%d+%d" % (_rx + (_rw - _dw) // 2,
+                                     _ry + (_rh - _dh) // 2))
         except Exception:
             pass
 
