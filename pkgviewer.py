@@ -7760,16 +7760,21 @@ def _global_ctrl_keys(event, root, statusvar):
 
 
 def _local_logo(size=(40, 40)):
-    """Load local assets/logo.png if present (gitignored, never committed)."""
+    """Load the app logo (L + magnifier) if present."""
     try:
         from PIL import Image as _I
         here = os.path.dirname(os.path.abspath(__file__))
-        cands = [os.path.join(os.getcwd(), "assets", "logo.png"),
+        cands = [os.path.join(os.getcwd(), "assets", "logo-app.png"),
+                 os.path.join(here, "assets", "logo-app.png"),
+                 os.path.join(os.getcwd(), "assets", "logo.png"),
                  os.path.join(here, "assets", "logo.png")]
         if getattr(sys, "frozen", False):
-            cands.insert(0, os.path.join(os.path.dirname(sys.executable),
-                                         "assets", "logo.png"))
-            cands.insert(0, os.path.join(sys._MEIPASS, "assets", "logo.png"))
+            cands = [os.path.join(os.path.dirname(sys.executable),
+                                  "assets", "logo-app.png"),
+                     os.path.join(sys._MEIPASS, "assets", "logo-app.png"),
+                     os.path.join(os.path.dirname(sys.executable),
+                                  "assets", "logo.png"),
+                     os.path.join(sys._MEIPASS, "assets", "logo.png")] + cands
         for p in cands:
             if os.path.isfile(p):
                 im = _I.open(p).convert("RGBA")
