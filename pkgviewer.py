@@ -12025,10 +12025,12 @@ def run_gui(start_path=None):
             state["img_name"] = label
             state["cover_note"] = None
             _hero_update()
-            im.thumbnail((260, 260))
-            canvas = Image.new("RGB", (280, 280), CARD)
-            canvas.paste(im, ((280 - im.size[0]) // 2,
-                              (280 - im.size[1]) // 2))
+            im.thumbnail((220, 220))
+            # the label lives in a fixed 240x240 frame: keep 10 px padding
+            # on every side (a 280 canvas used to get clipped by Tk)
+            canvas = Image.new("RGB", (240, 240), CARD)
+            canvas.paste(im, ((240 - im.size[0]) // 2,
+                              (240 - im.size[1]) // 2))
             ph = ImageTk.PhotoImage(canvas)
             state["photo"] = ph
             imglabel.config(image=ph, text="")
@@ -12464,11 +12466,12 @@ def run_gui(start_path=None):
             state["img_name"] = name
             state["cover_note"] = None
             _hero_update()
-            im.thumbnail((260, 260))
+            im.thumbnail((220, 220))
             # fixed-size canvas: pad with card bg so layout never shifts
-            canvas = Image.new("RGB", (280, 280), CARD)
-            canvas.paste(im, ((280 - im.size[0]) // 2,
-                              (280 - im.size[1]) // 2))
+            # (240 matches the preview frame, so Tk never clips an edge)
+            canvas = Image.new("RGB", (240, 240), CARD)
+            canvas.paste(im, ((240 - im.size[0]) // 2,
+                              (240 - im.size[1]) // 2))
             ph = ImageTk.PhotoImage(canvas)
             state["photo"] = ph
             imglabel.config(image=ph, text="")
