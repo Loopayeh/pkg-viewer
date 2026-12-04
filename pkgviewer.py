@@ -7831,11 +7831,24 @@ def _format_icon_image(name, size=(28, 28)):
 def run_gui(start_path=None):
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
+    _pil_reason = ""
     try:
         from PIL import Image, ImageTk
         has_pil = True
     except ImportError:
         has_pil = False
+        try:
+            from PIL import Image  # core Pillow is there, Tk bindings are not
+            _pil_reason = "no-imagetk"
+        except ImportError:
+            _pil_reason = "no-pil"
+
+    def _pillow_msg():
+        if _pil_reason == "no-imagetk":
+            return ("Pillow Tk module missing\n"
+                    "Fedora: python3-pillow-tk\n"
+                    "Debian: python3-pil.imagetk")
+        return "(Pillow not installed)"
 
     state = {"result": None, "photo": None, "pil": None,
              "img_name": "", "show_all": False, "cover_note": None}
@@ -12084,7 +12097,7 @@ def run_gui(start_path=None):
             _cover_note("(cover unavailable)")
             return
         if not has_pil:
-            imglabel.config(text="(Pillow not installed)")
+            imglabel.config(text=_pillow_msg())
             return
         try:
             im = Image.open(io.BytesIO(state["store_bytes"]))
@@ -12124,7 +12137,7 @@ def run_gui(start_path=None):
             _cover_note("(cover unavailable)")
             return
         if not has_pil:
-            imglabel.config(text="(Pillow not installed)")
+            imglabel.config(text=_pillow_msg())
             return
         try:
             im = Image.open(io.BytesIO(state["store_bytes"]))
@@ -12174,7 +12187,7 @@ def run_gui(start_path=None):
             _cover_note("(cover unavailable)")
             return
         if not has_pil:
-            imglabel.config(text="(Pillow not installed)")
+            imglabel.config(text=_pillow_msg())
             return
         try:
             im = Image.open(io.BytesIO(state["store_bytes"]))
@@ -12457,7 +12470,7 @@ def run_gui(start_path=None):
             statusvar.set("OK")
             return
         if not has_pil:
-            imglabel.config(text=f"PNG {fmt_size(len(data))}\n(Pillow not installed)")
+            imglabel.config(text=f"PNG {fmt_size(len(data))}\n" + _pillow_msg())
             statusvar.set("OK")
             return
         try:

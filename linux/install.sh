@@ -39,6 +39,13 @@ fi
 for _p in pillow cryptography mkpfs pytsk3; do
   _pip "$_p" || echo "  ! failed: $_p (app still runs without it)"
 done
+# Fedora ships ImageTk separately; without it the viewer cannot draw covers
+if ! python3 -c "from PIL import ImageTk" 2>/dev/null; then
+  echo "  ! Pillow is installed without the Tk image module (PIL.ImageTk)."
+  echo "    Fedora: sudo dnf install python3-pillow-tk"
+  echo "    Debian/Ubuntu: sudo apt install python3-pil.imagetk"
+  echo "    Arch: sudo pacman -S --needed python-pillow"
+fi
 
 echo "[3/5] mime types"
 mkdir -p "${HOME}/.local/share/mime/packages"
