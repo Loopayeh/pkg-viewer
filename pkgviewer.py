@@ -8362,20 +8362,24 @@ def run_gui(start_path=None):
             _fic = _format_icon_image(_fmt, (28, 28)) if _fmt else None
             if _fic is not None:
                 _fic = _fic.convert("RGBA")
-            art = None
-            if cover is not None:
-                art = cover.convert("RGB").copy()
-                art.thumbnail((220, 220), _I.LANCZOS)
             _note = state.get("cover_note") if cover is None else None
             _loading = bool(_note)
             _pending = _loading and not str(_note).startswith("(")
             _title = _title_value()
-            _empty = (art is None and not _loading and not _title)
             f = _card_font("bold", 17)
             scratch = _ID.Draw(_I.new("RGB", (8, 8)))
             icon_w = (_fic.width + 8) if _fic is not None else 0
             lines = _card_wrap(scratch, _title or "Drop a file or folder here",
                                f, W - 24 - icon_w, 3)
+            # a short title leaves room for a bigger cover; long titles keep
+            # the smaller art so nothing is pushed past the card edge
+            _art_max = 248 if len(lines) <= 1 else (
+                236 if len(lines) == 2 else 220)
+            art = None
+            if cover is not None:
+                art = cover.convert("RGB").copy()
+                art.thumbnail((_art_max, _art_max), _I.LANCZOS)
+            _empty = (art is None and not _loading and not _title)
             art_h = 220 if _loading else (art.height if art is not None else 0)
             gap = 12 if (art is not None or _loading) else 0
             text_h = max(26, max(1, len(lines)) * 24 + 4)
@@ -8413,60 +8417,28 @@ def run_gui(start_path=None):
                 gd.text((W // 2, 226), "PS5 · PS4 · PS3 · PS2 · Switch",
                         font=_card_font("regular", 9),
                         fill=(112, 112, 116), anchor="mm")
-            elif state.get("hero_art") is not None:
-                # the game's second picture (pic1/pic0) blurred behind the
-                # cover, exactly like the export card
-                _bd = state["hero_art"]
-                _s = max(W / _bd.width, H / _bd.height)
-                _b = _bd.resize((max(1, int(_bd.width * _s)),
-                                 max(1, int(_bd.height * _s))), _I.LANCZOS)
-                _ox = (_b.width - W) // 2
-                _oy = (_b.height - H) // 2
-                _b = _b.crop((_ox, _oy, _ox + W, _oy + H))
-                _b = _b.filter(_IF.GaussianBlur(24))
-                _b = _IE.Brightness(_b).enhance(0.48)
-                _b = _IE.Color(_b).enhance(1.1)
-                ramp = _I.new("L", (1, H), 0)
-                for _y in range(H):
-                    _t = (_y / H - 0.42) / 0.45
-                    ramp.putpixel((0, _y),
-                                  int(255 * max(0.0, min(1.0, _t))))
-                base = _I.composite(_I.new("RGB", (W, H), CARD), _b,
-                                    ramp.resize((W, H)))
-            elif cover is not None:
-                # 2x2 corner sample of the art -> diagonal tint over the
-                # whole panel, fading to a dark shade of the same colour
-                sm = cover.convert("RGB").resize((3, 3), _I.LANCZOS)
-                quad = _I.new("RGB", (2, 2))
-                quad.putpixel((0, 0), sm.getpixel((0, 0)))
-                quad.putpixel((1, 0), sm.getpixel((2, 0)))
-                quad.putpixel((0, 1), sm.getpixel((0, 2)))
-                quad.putpixel((1, 1), sm.getpixel((2, 2)))
-                grad = quad.resize((W, H), _I.BICUBIC)
-                grad = _IE.Brightness(grad).enhance(0.55)
-                grad = _IE.Color(grad).enhance(1.2)
-                avg = tuple(sum(quad.getpixel((qx, qy))[i]
-                                for qx in (0, 1) for qy in (0, 1)) // 4
-                            for i in range(3))
-                bottom = tuple(int(avg[i] * 0.22 + 32 * 0.78)
-                               for i in range(3))
-                # lower half: flatten the diagonal into a horizontal band
-                # that only changes vertically, so the title's flat Text
-                # background cannot show a patch or a hard edge
-                strip = grad.resize((1, H), _I.BILINEAR)
-                vert = _I.new("RGB", (W, H))
-                vd = _ID.Draw(vert)
-                for _y in range(H):
-                    _c = strip.getpixel((0, _y))
-                    _t = max(0.0, min(1.0, (_y / H - 0.30) / 0.55)) * 0.9
-                    vd.line((0, _y, W, _y),
-                            fill=tuple(int(_c[i] * (1 - _t) + bottom[i] * _t)
-                                       for i in range(3)))
-                fmask = _I.new("L", (1, H), 0)
-                for _y in range(H):
-                    _t = max(0.0, min(1.0, (_y / H - 0.38) / 0.30))
-                    fmask.putpixel((0, _y), int(255 * _t))
-                base = _I.composite(vert, grad, fmask.resize((W, H)))
+            else:
+                # the game art itself (pic1/pic0 when present, otherwise the
+                # cover) zoomed to fill the whole card and blurred. With only a
+                # 2x2 corner sample a dark cover left the edges flat/empty.
+                _bd = state.get("hero_art") or cover
+                if _bd is not None:
+                    _s = max(W / _bd.width, H / _bd.height) * 1.18
+                    _b = _bd.resize((max(1, int(_bd.width * _s)),
+                                     max(1, int(_bd.height * _s))), _I.LANCZOS)
+                    _ox = (_b.width - W) // 2
+                    _oy = (_b.height - H) // 2
+                    _b = _b.crop((_ox, _oy, _ox + W, _oy + H))
+                    _b = _b.filter(_IF.GaussianBlur(26))
+                    _b = _IE.Brightness(_b).enhance(0.55)
+                    _b = _IE.Color(_b).enhance(1.15)
+                    ramp = _I.new("L", (1, H), 0)
+                    for _y in range(H):
+                        _t = (_y / H - 0.42) / 0.45
+                        ramp.putpixel((0, _y),
+                                      int(255 * max(0.0, min(1.0, _t))))
+                    base = _I.composite(_I.new("RGB", (W, H), CARD), _b,
+                                        ramp.resize((W, H)))
             d = _ID.Draw(base)
             if _loading:
                 _bx = (W - 220) // 2
