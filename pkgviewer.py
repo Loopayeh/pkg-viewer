@@ -6448,9 +6448,9 @@ def build_clean_name(result, parts=None):
     region = str(rd.get("Region", "") or "").strip()
     region = REGION_SHORT.get(region, region)
     out = []
-    if title and _pon.get("title"):
+    if title and title != "-" and _pon.get("title"):
         out.append(title)
-    if tid and tid != title and _pon.get("tid"):
+    if tid and tid != "-" and tid != title and _pon.get("tid"):
         out.append(tid)
     if ver and ver != "-" and _pon.get("ver"):
         out.append("v" + ver)
