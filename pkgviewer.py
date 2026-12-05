@@ -7492,7 +7492,7 @@ def build_square_card(title, cover=None, backdrop=None, platform="",
         pills.append((kind, "#0f2e26", "#10b981", "#6ee7b7"))
     if pkg:
         if str(pkg).upper() == "FPKG":
-            pills.append((pkg, "#351a20", "#f43f5e", "#fda4af"))
+            pills.append((pkg, "#10233b", "#3b82f6", "#93c5fd"))
         else:
             pills.append((pkg, "#132a3e", "#4f8ef7", "#93c5fd"))
 
@@ -11915,7 +11915,7 @@ def run_gui(start_path=None):
         _pkg = _rd.get("Package", "")
         _pl2 = _pkg.lower()
         if "fake" in _pl2 or "fpkg" in _pl2:
-            _pkg_short, _pkg_col = "FPKG", "#e17b7b"
+            _pkg_short, _pkg_col = "FPKG", "#4f8ef7"
         elif "official" in _pl2 or _pl2.startswith("ofc"):
             _pkg_short, _pkg_col = "OFC", "#10b981"
         else:
