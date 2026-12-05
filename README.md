@@ -26,7 +26,8 @@ Full walkthrough and what does *not* work: [docs/troubleshooting.md](docs/troubl
 
 Grab `PKGViewer-Setup-X.Y.Z.exe` from [Releases](../../releases) — no admin needed:
 - every format gets its own icon (`.pkg` / `.exfat` / `.ffpfsc` / `.ffpkg` / `.nsp` / `.xci`) and opens on double-click — no Open With setup
-- shows up in `Settings → Default apps`, so all six formats go Always in one place
+- optional `.iso` icon for PS2/PS3 disc images (off by default) — ISO files still mount on double-click
+- shows up in `Settings → Default apps`, so all six package formats go Always in one place
 - updates itself in place, no reinstall hassle
 - uninstall wipes everything clean (files, icons, registry)
 

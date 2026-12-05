@@ -12,12 +12,12 @@
 
 ## Screenshots
 
-![All seven new 3D file-type icons](https://raw.githubusercontent.com/Loopayeh/pkg-viewer/main/screenshot-icons.png)
+![All seven new 3D file-type icons](https://raw.githubusercontent.com/Loopayeh/pkg-viewer/v1.20.5/screenshot-icons.png)
 
-![PKG Viewer main window](https://raw.githubusercontent.com/Loopayeh/pkg-viewer/main/docs/release-1.20.5/02-main-ui.png)
+![PKG Viewer main window](https://raw.githubusercontent.com/Loopayeh/pkg-viewer/v1.20.5/docs/release-1.20.5/02-main-ui.png)
 
-![Rename dialog](https://raw.githubusercontent.com/Loopayeh/pkg-viewer/main/docs/release-1.20.5/03-rename.png)
+![Rename dialog](https://raw.githubusercontent.com/Loopayeh/pkg-viewer/v1.20.5/docs/release-1.20.5/03-rename.png)
 
-![File icons manager](https://raw.githubusercontent.com/Loopayeh/pkg-viewer/main/docs/release-1.20.5/04-file-icons.png)
+![File icons manager](https://raw.githubusercontent.com/Loopayeh/pkg-viewer/v1.20.5/docs/release-1.20.5/04-file-icons.png)
 
 Windows Setup is still the fast onedir build; Portable remains a single exe.
