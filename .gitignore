@@ -5,6 +5,8 @@ dist/
 *.spec
 PKGViewer.exe
 PKGViewer-Setup-*.exe
+PKGViewer-Portable-*.zip
+PKGViewer-macOS-*.zip
 builds/
 *.deb
 PKGViewer-linux-*.tar.gz
