@@ -11,9 +11,11 @@ builds/
 *.deb
 PKGViewer-linux-*.tar.gz
 batch_rename_*.log
+backup_logo_*/
 assets/*
 !assets/icons/
 !assets/icons/*.ico
+assets/icons/png/
 !assets/logo.png
 !assets/logo.ico
 !assets/logo-app.png
