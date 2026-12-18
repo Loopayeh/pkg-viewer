@@ -6,7 +6,7 @@ import os
 import struct
 import sys
 
-APP_VERSION = "v1.20.5"  # bump on every release - the updater compares this
+APP_VERSION = "v1.20.6"  # bump on every release - the updater compares this
 UPDATE_REPO = "Loopayeh/pkg-viewer"
 SUPPORT_ADDR = "0x839a30D52Ef7D2b53e818b9931efd7FE6F472e50"  # USDT (BEP-20)
 SUPPORT_URL = ("https://link.trustwallet.com/send?coin=20000714&address="
@@ -6265,6 +6265,22 @@ def sanitize_filename_part(s, limit=120):
     return s
 
 
+def replace_name_spaces(s):
+    """Turn spaces into underscores for generated rename names. Never raises."""
+    import re as _re
+    try:
+        s = str(s or "")
+    except Exception:
+        return ""
+    if not s:
+        return ""
+    s = _re.sub(r"\s+", "_", s)
+    # "Title - TID" -> "Title-TID" instead of "Title_-_TID".
+    s = _re.sub(r"_*-_*", "-", s)
+    s = _re.sub(r"_+", "_", s)
+    return s.strip(" _-.")
+
+
 REGION_SHORT = {"Europe": "EU", "Americas": "US", "Japan": "JP", "Asia": "AS"}
 
 
@@ -6418,12 +6434,13 @@ def _kill_tree(pid):
         pass
 
 
-def build_clean_name(result, parts=None):
+def build_clean_name(result, parts=None, replace_spaces=False):
     """Clean uniform file/folder base name from parsed PKG info.
 
     Format: Title - TID - vVersion - Region (empty parts dropped).
     parts: optional {title, tid, ver, region} bools to pick components
     (rename dialog ticks). All on by default.
+    replace_spaces: replace whitespace with underscores in the result.
     Returns "" if neither Title ID nor title is available.
     """
     _pon = {"title": True, "tid": True, "ver": True, "region": True}
@@ -6463,7 +6480,8 @@ def build_clean_name(result, parts=None):
         out.append(_ptype)
     if not out:
         return ""
-    return sanitize_filename_part(" - ".join(out))
+    _name = sanitize_filename_part(" - ".join(out))
+    return replace_name_spaces(_name) if replace_spaces else _name
 
 
 # Rename presets: (id, label, pattern). pattern None = the clean-name ticks.
@@ -6513,21 +6531,25 @@ def pattern_for_preset(pid, custom_text=""):
     return preset_pattern(pid)
 
 
-def suggest_base_name(result, pattern, include=None, path=""):
+def suggest_base_name(result, pattern, include=None, path="",
+                      replace_spaces=False):
     """Base name (no extension) for one result under a pattern/preset."""
     if pattern:
         try:
             orig = os.path.splitext(os.path.basename(path))[0]
         except Exception:
             orig = ""
-        return format_name(result, pattern, orig_base=orig)
-    return build_clean_name(result, parts=include), []
+        return format_name(result, pattern, orig_base=orig,
+                           replace_spaces=replace_spaces)
+    return build_clean_name(result, parts=include,
+                            replace_spaces=replace_spaces), []
 
 
 def load_rename_prefs():
-    """Saved rename choices: ({part: bool}, preset_id, custom pattern)."""
+    """Saved rename choices: ({part: bool}, preset_id, custom pattern, spaces)."""
     inc = {k: True for k, _ in NAME_PARTS}
     pid, pat = "clean", ""
+    rsp = False
     try:
         s = _load_settings() or {}
         saved = s.get("rename_include")
@@ -6541,14 +6563,16 @@ def load_rename_prefs():
         _pat = s.get("rename_pattern")
         if isinstance(_pat, str):
             pat = _pat
+        rsp = bool(s.get("rename_replace_spaces"))
         if pid == "custom" and not pat.strip():
             pid = "clean"  # empty custom = not a usable choice
     except Exception:
         pass
-    return inc, pid, pat
+    return inc, pid, pat, rsp
 
 
-def save_rename_prefs(include=None, preset=None, pattern=None):
+def save_rename_prefs(include=None, preset=None, pattern=None,
+                      replace_spaces=None):
     """Persist only the values given (settings.json merge). Never raises."""
     patch = {}
     try:
@@ -6559,13 +6583,16 @@ def save_rename_prefs(include=None, preset=None, pattern=None):
             patch["rename_preset"] = str(preset)
         if pattern is not None:
             patch["rename_pattern"] = str(pattern)
+        if replace_spaces is not None:
+            patch["rename_replace_spaces"] = bool(replace_spaces)
         if patch:
             _save_settings(patch)
     except Exception:
         pass
 
 
-def format_name(result, pattern, orig_base="", parts=None):
+def format_name(result, pattern, orig_base="", parts=None,
+                replace_spaces=False):
     """Render a rename pattern from parsed file info.
 
     Tokens: {title} {tid} {cid} {version} {region} {type} {orig}
@@ -6576,7 +6603,8 @@ def format_name(result, pattern, orig_base="", parts=None):
     """
     import re as _re
     if not pattern:
-        return build_clean_name(result, parts=parts), []
+        return build_clean_name(result, parts=parts,
+                                replace_spaces=replace_spaces), []
     try:
         rd = dict(result.get("rows") or [])
     except Exception:
@@ -6614,7 +6642,8 @@ def format_name(result, pattern, orig_base="", parts=None):
     name = _re.sub(r"^\s*-\s*|[-\s]+$", "", name)
     name = _re.sub(r"^\s*-\s*", "", name)
     name = _re.sub(r"\s{2,}", " ", name).strip(" -_.")
-    return sanitize_filename_part(name), missing
+    name = sanitize_filename_part(name)
+    return (replace_name_spaces(name) if replace_spaces else name), missing
 
 
 BATCH_EXTS = (".pkg", ".ffpkg", ".ffpfsc", ".exfat", ".nsp", ".xci", ".iso")
@@ -6679,7 +6708,7 @@ def collect_batch_files(inputs, recursive=False):
     return out
 
 
-def preview_batch(files, include=None, pattern=None):
+def preview_batch(files, include=None, pattern=None, replace_spaces=False):
     """Build a rename plan for files. Split sets stay together (one entry).
 
     Each item: {files, new_files, new_base, status, reason}.
@@ -6687,6 +6716,7 @@ def preview_batch(files, include=None, pattern=None):
     include: optional name-component ticks, passed to build_clean_name.
     pattern: optional format_name() pattern (e.g. "{orig} [{tid}]");
              None keeps the historical clean-name behaviour.
+    replace_spaces: replace whitespace with underscores in new names.
     """
     import re as _re
     plan, seen_sets, seen_targets = [], set(), set()
@@ -6719,9 +6749,11 @@ def preview_batch(files, include=None, pattern=None):
         except Exception:
             orig_base = ""
         if pattern:
-            base, _missing = format_name(r, pattern, orig_base=orig_base)
+            base, _missing = format_name(r, pattern, orig_base=orig_base,
+                                         replace_spaces=replace_spaces)
         else:
-            base, _missing = build_clean_name(r, parts=include), []
+            base, _missing = build_clean_name(
+                r, parts=include, replace_spaces=replace_spaces), []
         if not base:
             item["reason"] = (("missing " + ", ".join(_missing))
                               if _missing else "not enough info for a name")
@@ -6861,7 +6893,8 @@ def apply_revert(pairs, only_existing=True):
     return reverted, skipped
 
 
-def print_batch(inputs, recursive=False, apply=False, pattern=None):
+def print_batch(inputs, recursive=False, apply=False, pattern=None,
+                replace_spaces=False):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
@@ -6870,7 +6903,7 @@ def print_batch(inputs, recursive=False, apply=False, pattern=None):
     if not files:
         print("No game files found.")
         return
-    plan = preview_batch(files, pattern=pattern)
+    plan = preview_batch(files, pattern=pattern, replace_spaces=replace_spaces)
     n_ok = sum(1 for i in plan if i["status"] == "ok")
     for item in plan:
         if item["new_files"]:
@@ -7570,7 +7603,7 @@ if _TK_OK:
 
         def __init__(self, parent, on_change=None, with_include=True):
             _tk.Frame.__init__(self, parent, bg=BG)
-            inc, pid, pat = load_rename_prefs()
+            inc, pid, pat, rsp = load_rename_prefs()
             self._on_change = on_change
             self._job = None
             self._custom_text = str(pat or "").strip()
@@ -7627,7 +7660,7 @@ if _TK_OK:
             self._hint.grid_remove()
 
             self._include_row = _tk.Frame(self, bg=BG)
-            self._include_row.grid(row=4, column=0, sticky="ew", pady=(5, 0))
+            self._include_row.grid(row=5, column=0, sticky="ew", pady=(5, 0))
             _tk.Label(self._include_row, text="Include in name:", bg=BG,
                       fg=MUTED, font=FONT_SMALL).pack(side="left")
             if with_include:
@@ -7641,6 +7674,14 @@ if _TK_OK:
                         command=self._on_check)
                     chk.pack(side="left", padx=(8, 0))
                     self._checks.append(chk)
+
+            self._replace_var = _tk.BooleanVar(value=bool(rsp))
+            self._replace_chk = _tk.Checkbutton(
+                self, text="Replace spaces with _", variable=self._replace_var,
+                bg=BG, fg=TEXT, selectcolor=CARD2, activebackground=BG,
+                activeforeground=TEXT, font=FONT_SMALL,
+                command=self._on_replace)
+            self._replace_chk.grid(row=4, column=0, sticky="w", pady=(5, 0))
 
             self._preset_box.bind("<<ComboboxSelected>>", self._on_preset)
             self._pat_entry.bind("<KeyRelease>", self._on_typed)
@@ -7658,6 +7699,9 @@ if _TK_OK:
 
         def include(self):
             return {k: v.get() for k, v in self._inc_vars.items()}
+
+        def replace_spaces(self):
+            return bool(self._replace_var.get())
 
         def unknown_tokens(self):
             import re as _re
@@ -7721,6 +7765,10 @@ if _TK_OK:
 
         def _on_check(self):
             save_rename_prefs(include=self.include())
+            self._emit()
+
+        def _on_replace(self):
+            save_rename_prefs(replace_spaces=self.replace_spaces())
             self._emit()
 
         def _insert_token(self, tok):
@@ -10556,9 +10604,10 @@ def run_gui(start_path=None):
         _root, ext = (os.path.splitext(os.path.basename(old_path))
                       if not is_dir else ("", ""))
         # the saved preset/pattern also drives the first suggestion
-        _inc0, _pid0, _cpat0 = load_rename_prefs()
+        _inc0, _pid0, _cpat0, _rsp0 = load_rename_prefs()
         _pat0 = pattern_for_preset(_pid0, _cpat0)
-        _base, _miss0 = suggest_base_name(r, _pat0, _inc0, old_path)
+        _base, _miss0 = suggest_base_name(
+            r, _pat0, _inc0, old_path, replace_spaces=_rsp0)
         dlg = tk.Toplevel(root)
         dlg.title("Rename file")
         dlg.configure(bg=BG)
@@ -10620,7 +10669,9 @@ def run_gui(start_path=None):
                 bar.set_hint("Type a pattern or click a token - "
                              "e.g. {title} - {tid}", "#e9b36a")
                 return
-            _b, _miss = suggest_base_name(r, _pat, bar.include(), old_path)
+            _b, _miss = suggest_base_name(
+                r, _pat, bar.include(), old_path,
+                replace_spaces=bar.replace_spaces())
             if _b:
                 namevar.set((_b + ("" if is_dir else ext)).strip())
                 if _miss:
@@ -10730,7 +10781,7 @@ def run_gui(start_path=None):
             load(files[0])
             return
         # saved preset/pattern (and ticks) also drive the first plan
-        _inc0, _pid0, _cpat0 = load_rename_prefs()
+        _inc0, _pid0, _cpat0, _rsp0 = load_rename_prefs()
         _pat0 = pattern_for_preset(_pid0, _cpat0)
         if _pat0 == "":
             _pat0 = None
@@ -10739,7 +10790,8 @@ def run_gui(start_path=None):
             root.update_idletasks()
             plan = preview_batch(files,
                                  include=(_inc0 if _pat0 is None else None),
-                                 pattern=_pat0)
+                                 pattern=_pat0,
+                                 replace_spaces=_rsp0)
         except Exception as ex:
             statusvar.set(f"Error: {ex}")
             return
@@ -10836,7 +10888,9 @@ def run_gui(start_path=None):
                 return
             _inc = bar.include() if _pat is None else None
             try:
-                plan[:] = preview_batch(files, include=_inc, pattern=_pat)
+                plan[:] = preview_batch(
+                    files, include=_inc, pattern=_pat,
+                    replace_spaces=bar.replace_spaces())
             except Exception as ex:
                 msgvar.set(f"Error: {ex}")
                 return
@@ -13036,6 +13090,7 @@ if __name__ == "__main__":
         _args = sys.argv[2:]
         _apply = "--apply" in _args
         _rec = "--recursive" in _args
+        _rsp = "--replace-spaces" in _args
         _pattern = None
         _inputs = []
         _i = 0
@@ -13049,10 +13104,11 @@ if __name__ == "__main__":
             _i += 1
         if not _inputs:
             print("usage: pkgviewer.py --batch-rename <file|folder> [...] "
-                  "[--recursive] [--apply] [--name-pattern \"{tid}\"]")
+                  "[--recursive] [--apply] [--replace-spaces] "
+                  "[--name-pattern \"{tid}\"]")
         else:
             print_batch(_inputs, recursive=_rec, apply=_apply,
-                        pattern=_pattern)
+                        pattern=_pattern, replace_spaces=_rsp)
     elif len(sys.argv) >= 3 and sys.argv[1] == "--revert":
         _args = sys.argv[2:]
         _apply = "--apply" in _args
