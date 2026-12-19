@@ -6,7 +6,7 @@ import os
 import struct
 import sys
 
-APP_VERSION = "v1.20.6-pre1"  # bump on every release - the updater compares this
+APP_VERSION = "v1.20.6-pre2"  # bump on every release - the updater compares this
 UPDATE_REPO = "Loopayeh/pkg-viewer"
 SUPPORT_ADDR = "0x839a30D52Ef7D2b53e818b9931efd7FE6F472e50"  # USDT (BEP-20)
 SUPPORT_URL = ("https://link.trustwallet.com/send?coin=20000714&address="
@@ -10622,24 +10622,29 @@ def run_gui(start_path=None):
         tk.Label(dlg, text="Current name:", bg=BG, fg=MUTED,
                  font=FONT_SMALL, anchor="w").pack(fill="x", padx=16,
                                                    pady=(14, 0))
-        tk.Label(dlg, text=os.path.basename(old_path), bg=CARD, fg=TEXT,
-                 font=FONT, anchor="w", wraplength=540, justify="left",
-                 padx=8, pady=6, highlightthickness=1,
-                 highlightbackground=BORDER).pack(fill="x", padx=16,
-                                                  pady=(2, 10))
+        current_text = os.path.basename(old_path)
+        current_var = tk.StringVar(value=current_text)
+        current_entry = tk.Entry(
+            dlg, textvariable=current_var, state="readonly", bg=CARD,
+            readonlybackground=CARD, fg=TEXT, font=FONT, justify="left",
+            relief="flat", highlightthickness=1, highlightbackground=BORDER,
+            highlightcolor=BORDER, selectbackground=ACCENT,
+            selectforeground="#0b1220")
+        current_entry.pack(fill="x", padx=16, pady=(2, 10), ipady=6)
         tk.Label(dlg, text="New name:", bg=BG, fg=MUTED,
                  font=FONT_SMALL, anchor="w").pack(fill="x", padx=16)
         namevar = tk.StringVar(
-            value=((_base + ext) if _base else os.path.basename(old_path)))
+            value=((_base + ext) if _base else current_text))
         entry = tk.Entry(dlg, textvariable=namevar, bg=CARD2, fg=TEXT,
                          font=FONT_MID, width=60, insertbackground=TEXT,
                          relief="flat", highlightthickness=1,
                          highlightbackground=BORDER,
                          highlightcolor=ACCENT)
         entry.pack(fill="x", padx=16, pady=(2, 0))
-        tk.Label(dlg, text="You can edit this name before renaming.",
-                 bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w").pack(
-                     fill="x", padx=16, pady=(3, 0))
+        tk.Label(dlg, text="You can edit this name. Select any part of the "
+                      "current name above, copy it, and paste it here.",
+                 bg=BG, fg=MUTED, font=FONT_SMALL, anchor="w", justify="left",
+                 wraplength=540).pack(fill="x", padx=16, pady=(3, 0))
         tk.Frame(dlg, bg=BORDER, height=1).pack(fill="x", padx=16,
                                                  pady=(8, 8))
 
@@ -10708,13 +10713,89 @@ def run_gui(start_path=None):
         entry.focus_set()
         entry.select_range(0, "end")
 
+        def _focus_new_name():
+            try:
+                entry.focus_set()
+                entry.select_range(0, "end")
+                entry.icursor("end")
+            except Exception:
+                pass
+
+        dlg.after(80, _focus_new_name)
+
+        def _copy_current():
+            try:
+                sel = current_entry.selection_get()
+            except Exception:
+                sel = ""
+            text = sel if sel else current_text
+            try:
+                root.clipboard_clear()
+                root.clipboard_append(text)
+                _set_msg("Selection copied" if sel else "Current name copied",
+                         "#10b981")
+            except Exception as ex:
+                _set_msg(f"Copy failed: {ex}", "#e17b7b")
+
         def _do_copy():
             try:
                 root.clipboard_clear()
                 root.clipboard_append(namevar.get().strip())
-                _set_msg("Name copied to clipboard", "#10b981")
+                _set_msg("New name copied to clipboard", "#10b981")
             except Exception as ex:
                 _set_msg(f"Copy failed: {ex}", "#e17b7b")
+
+        _menu_current = tk.Menu(dlg, tearoff=0, bg=CARD, fg=TEXT,
+                                activebackground=ACCENT, activeforeground="#0b1220")
+        _menu_current.add_command(label="Copy", command=_copy_current)
+        _menu_current.add_command(
+            label="Select All",
+            command=lambda: (current_entry.selection_range(0, "end"),
+                             current_entry.icursor("end")))
+        _menu_new = tk.Menu(dlg, tearoff=0, bg=CARD, fg=TEXT,
+                            activebackground=ACCENT, activeforeground="#0b1220")
+        _menu_new.add_command(
+            label="Cut", command=lambda: entry.event_generate("<<Cut>>"))
+        _menu_new.add_command(
+            label="Copy", command=lambda: entry.event_generate("<<Copy>>"))
+        _menu_new.add_command(
+            label="Paste", command=lambda: entry.event_generate("<<Paste>>"))
+        _menu_new.add_separator()
+        _menu_new.add_command(
+            label="Select All",
+            command=lambda: (entry.selection_range(0, "end"),
+                             entry.icursor("end")))
+
+        def _popup_current(event):
+            try:
+                current_entry.focus_set()
+                _menu_current.tk_popup(event.x_root, event.y_root)
+            finally:
+                _menu_current.grab_release()
+
+        def _popup_new(event):
+            try:
+                entry.focus_set()
+                _menu_new.tk_popup(event.x_root, event.y_root)
+            finally:
+                _menu_new.grab_release()
+
+        current_entry.bind("<Button-3>", _popup_current)
+        entry.bind("<Button-3>", _popup_new)
+
+        def _current_ctrl_c(_event=None):
+            _copy_current()
+            return "break"
+
+        def _current_ctrl_a(_event=None):
+            current_entry.selection_range(0, "end")
+            current_entry.icursor("end")
+            return "break"
+
+        current_entry.bind("<Control-c>", _current_ctrl_c)
+        current_entry.bind("<Control-C>", _current_ctrl_c)
+        current_entry.bind("<Control-a>", _current_ctrl_a)
+        current_entry.bind("<Control-A>", _current_ctrl_a)
 
         def _do_rename():
             new_name = sanitize_filename_part(namevar.get(), limit=200)
@@ -10744,8 +10825,10 @@ def run_gui(start_path=None):
 
         btns = tk.Frame(dlg, bg=BG)
         btns.pack(fill="x", padx=16, pady=(8, 14))
-        mkbtn(btns, text="Copy name", style="Ghost.TButton",
-              command=_do_copy).pack(side="left")
+        mkbtn(btns, text="Copy current", style="Ghost.TButton",
+              command=_copy_current).pack(side="left")
+        mkbtn(btns, text="Copy new name", style="Ghost.TButton",
+              command=_do_copy).pack(side="left", padx=(8, 0))
         mkbtn(btns, text="Rename", style="Accent.TButton",
               command=_do_rename).pack(side="right")
         mkbtn(btns, text="Cancel", style="Ghost.TButton",
