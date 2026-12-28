@@ -148,6 +148,177 @@ def _resize_keep_center(win, w, h):
         except Exception:
             pass
 
+
+def _apply_dark_frame(win, caption=None, text=None, border=None):
+    """Dark native caption/border before a window is first mapped (Windows)."""
+    try:
+        if not sys.platform.startswith("win"):
+            return False
+        import ctypes as _ct
+        hwnd = (_ct.windll.user32.GetParent(win.winfo_id())
+                or win.winfo_id())
+        if not hwnd:
+            return False
+        dark = _ct.c_int(1)
+        # 20 = DWMWA_USE_IMMERSIVE_DARK_MODE (Win11), 19 = older value
+        if _ct.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, 20, _ct.byref(dark), _ct.sizeof(dark)) != 0:
+            _ct.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, 19, _ct.byref(dark), _ct.sizeof(dark))
+        # 33 = DWMWA_WINDOW_CORNER_PREFERENCE, 1 = square corners
+        try:
+            square = _ct.c_int(1)
+            _ct.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, 33, _ct.byref(square), _ct.sizeof(square))
+        except Exception:
+            pass
+
+        def _dwm_color(value):
+            h = str(value).lstrip("#")
+            r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+            return _ct.c_uint(r | (g << 8) | (b << 16))
+
+        # 35 caption, 36 caption text, 34 window border (Win11 22000+)
+        for _attr, _hex in ((35, caption), (36, text), (34, border)):
+            if not _hex:
+                continue
+            try:
+                col = _dwm_color(_hex)
+                _ct.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, _attr, _ct.byref(col), _ct.sizeof(col))
+            except Exception:
+                pass
+        return True
+    except Exception:
+        return False
+
+
+def _dialog_create(parent, title, bg=None, modal=False, resizable=False,
+                   icon=None, size=None, close_on_escape=False):
+    """Create a dialog hidden so it can be built before its first paint."""
+    dlg = _tk.Toplevel(parent)
+    try:
+        dlg.withdraw()
+    except Exception:
+        pass
+    dlg.title(title)
+    if bg:
+        dlg.configure(bg=bg)
+    try:
+        dlg.transient(parent)
+    except Exception:
+        pass
+    try:
+        dlg.resizable(bool(resizable), bool(resizable))
+    except Exception:
+        pass
+    if icon:
+        try:
+            if os.path.isfile(icon):
+                dlg.iconbitmap(icon)
+        except Exception:
+            pass
+    try:
+        dlg.attributes("-alpha", 0.0)
+    except Exception:
+        pass
+    if size:
+        try:
+            dlg.geometry("%dx%d" % (int(size[0]), int(size[1])))
+        except Exception:
+            pass
+    if close_on_escape:
+        try:
+            dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        except Exception:
+            pass
+    if modal:
+        try:
+            dlg.grab_set()
+        except Exception:
+            pass
+    return dlg
+
+
+def _dialog_show(dlg, parent, w=None, h=None):
+    """Reveal a prepared dialog once: centered, themed and already painted."""
+    alpha_set = False
+    try:
+        # Lay out while hidden. Mapping now would flash the dialog at Tk's
+        # default position before it is moved to the parent.
+        try:
+            dlg.update_idletasks()
+        except Exception:
+            pass
+        try:
+            px, py, pw, ph = _window_outer_rect(parent)
+            pcw = max(1, parent.winfo_width())
+            pch = max(1, parent.winfo_height())
+            fw, fh = max(0, pw - pcw), max(0, ph - pch)
+        except Exception:
+            px, py, pw, ph, fw, fh = 0, 0, 0, 0, 0, 0
+        cw = int(w or dlg.winfo_reqwidth())
+        ch = int(h or dlg.winfo_reqheight())
+        ow, oh = cw + fw, ch + fh
+        sx, sy, sw, sh = _work_area(dlg)
+        try:
+            parent_ok = bool(parent.winfo_viewable())
+        except Exception:
+            parent_ok = False
+        if pw > 1 and ph > 1 and parent_ok:
+            x = px + (pw - ow) // 2
+            y = py + (ph - oh) // 2
+        else:
+            x = sx + (sw - ow) // 2
+            y = sy + (sh - oh) // 2
+        x = min(max(x, sx), sx + max(0, sw - ow))
+        y = min(max(y, sy), sy + max(0, sh - oh))
+        # Auto-sized dialogs keep their natural size so rows that appear or
+        # disappear still resize the window; fixed dialogs get exact bounds.
+        if w and h:
+            dlg.geometry("%dx%d+%d+%d" % (cw, ch, x, y))
+        else:
+            dlg.geometry("+%d+%d" % (x, y))
+        _apply_dark_frame(dlg, BG, TEXT, BORDER)
+        try:
+            dlg.attributes("-alpha", 0.0)
+            alpha_set = True
+        except Exception:
+            pass
+        dlg.deiconify()
+        _apply_dark_frame(dlg, BG, TEXT, BORDER)
+        try:
+            dlg.update()  # complete the first map while still transparent
+        except Exception:
+            pass
+        # Correct any remaining decoration offset, then paint once more.
+        try:
+            rpx, rpy, rpw, rph = _window_outer_rect(parent)
+            dx, dy, dw, dh = _window_outer_rect(dlg)
+            if rpw > 1 and rph > 1 and dw > 1 and dh > 1:
+                tx = rpx + (rpw - dw) // 2
+                ty = rpy + (rph - dh) // 2
+                tx = min(max(tx, sx), sx + max(0, sw - dw))
+                ty = min(max(ty, sy), sy + max(0, sh - dh))
+                if abs(dx - tx) > 1 or abs(dy - ty) > 1:
+                    dlg.geometry("+%d+%d" % (tx, ty))
+                    for _ in range(2):
+                        dlg.update()
+        except Exception:
+            pass
+        for _ in range(2):
+            try:
+                dlg.update_idletasks()
+            except Exception:
+                break
+    finally:
+        if alpha_set:
+            try:
+                dlg.attributes("-alpha", 1.0)
+            except Exception:
+                pass
+    return dlg
+
 # ---------------- rounded buttons (PIL face on a real tk.Button) ----------------
 try:
     import tkinter as _tk
@@ -7802,6 +7973,16 @@ if _TK_OK:
             self._job = None
             save_rename_prefs(pattern=self._custom_text)
             self._emit()
+
+        def flush_pending(self):
+            """Apply a debounced pattern edit before using the preview."""
+            if not self._job:
+                return
+            try:
+                self.after_cancel(self._job)
+            except Exception:
+                pass
+            self._commit_typed()
 else:
     NamePatternBar = None
 
@@ -10113,12 +10294,8 @@ def run_gui(start_path=None):
 
     def show_about():
         import webbrowser as _wb
-        _ab = tk.Toplevel(root)
-        _ab.title("About PKG Viewer")
-        _ab.configure(bg=CARD)
-        _ab.transient(root)
-        _ab.grab_set()
-        _ab.resizable(False, False)
+        _ab = _dialog_create(root, "About PKG Viewer", bg=CARD, modal=True,
+                             icon=_ic, close_on_escape=True)
         _logo = None
         try:
             from PIL import Image as _Img, ImageTk as _ImgTk
@@ -10202,18 +10379,19 @@ def run_gui(start_path=None):
                               ".ffpfsc reading: mkpfs by PSBrew (GPLv3)",
                  bg=CARD, fg=MUTED, font=FONT_SMALL, justify="center").pack(padx=36,
                                                                            pady=(10, 0))
+        _uv = tk.BooleanVar(value=bool(_load_settings().get("update_check", True)))
+
+        def _save_uv():
+            _save_settings({"update_check": bool(_uv.get())})
+
+        tk.Checkbutton(_ab, text="Check for updates on startup", variable=_uv,
+                       command=_save_uv, bg=CARD, fg=TEXT, selectcolor=CARD2,
+                       activebackground=CARD, activeforeground=TEXT,
+                       font=FONT_SMALL, bd=0, highlightthickness=0,
+                       cursor="hand2").pack(pady=(10, 0))
         mkbtn(_ab, text="Close", style="Accent.TButton", bg=CARD,
-               command=_ab.destroy).pack(pady=(16, 20))
-        # center over main window instead of top-left corner
-        try:
-            _ab.update_idletasks()
-            _rx, _ry = root.winfo_x(), root.winfo_y()
-            _rw, _rh = root.winfo_width(), root.winfo_height()
-            _aw, _ah = _ab.winfo_width(), _ab.winfo_height()
-            _ab.geometry("+%d+%d" % (_rx + (_rw - _aw) // 2,
-                                     _ry + (_rh - _ah) // 2))
-        except Exception:
-            pass
+               command=_ab.destroy).pack(pady=(12, 20))
+        _dialog_show(_ab, root)
 
     def show_file_icons():
         """Toggle the Explorer icons for the supported file types."""
@@ -10227,17 +10405,8 @@ def run_gui(start_path=None):
                 "Run the PKG Viewer Setup to install them; the portable exe "
                 "does not write icons to Windows.", parent=root)
             return
-        dlg = tk.Toplevel(root)
-        dlg.title("File icons")
-        dlg.configure(bg=BG)
-        dlg.transient(root)
-        dlg.grab_set()
-        dlg.resizable(False, False)
-        try:
-            if os.path.isfile(_ic):
-                dlg.iconbitmap(_ic)
-        except Exception:
-            pass
+        dlg = _dialog_create(root, "File icons", bg=BG, modal=True,
+                             icon=_ic, close_on_escape=True)
         wrap = tk.Frame(dlg, bg=BG, padx=20, pady=16)
         wrap.pack(fill="both", expand=True)
         tk.Label(wrap, text="Explorer file icons", bg=BG, fg=TEXT,
@@ -10306,15 +10475,7 @@ def run_gui(start_path=None):
         mkbtn(btns, text="Apply", style="Accent.TButton", bg=BG,
               font=(FONT[0], 8),
               command=_apply).pack(side="right", padx=(0, 6))
-        try:
-            dlg.update_idletasks()
-            _rx, _ry = root.winfo_x(), root.winfo_y()
-            _rw, _rh = root.winfo_width(), root.winfo_height()
-            _dw, _dh = dlg.winfo_width(), dlg.winfo_height()
-            dlg.geometry("+%d+%d" % (_rx + (_rw - _dw) // 2,
-                                     _ry + (_rh - _dh) // 2))
-        except Exception:
-            pass
+        _dialog_show(dlg, root)
 
     def check_updates(manual=False):
         """Check GitHub releases for a newer build (stdlib only)."""
@@ -10369,14 +10530,8 @@ def run_gui(start_path=None):
         except Exception:
             return
         tag = info.get("tag", "")
-        dlg = tk.Toplevel(root)
-        dlg.title("Update available")
-        dlg.configure(bg=BG)
-        try:
-            dlg.transient(root)
-            dlg.grab_set()
-        except Exception:
-            pass
+        dlg = _dialog_create(root, "Update available", bg=BG, modal=True,
+                             icon=_ic)
         tk.Label(dlg, text="A new version is available:", bg=BG, fg=MUTED,
                  font=FONT_SMALL).pack(anchor="w", padx=16, pady=(14, 2))
         tk.Label(dlg, text="%s  (you have %s)" % (info.get("name", tag),
@@ -10519,7 +10674,7 @@ def run_gui(start_path=None):
                    style="Accent.TButton", command=_dl).pack(side="left")
         mkbtn(_btns, text="Later", style="Ghost.TButton",
               command=dlg.destroy).pack(side="left", padx=(8, 0))
-        _center_on_root(dlg)
+        _dialog_show(dlg, root)
 
     def _set_rename_enabled(on):
         try:
@@ -10566,31 +10721,6 @@ def run_gui(start_path=None):
         _set_undo_enabled(False)
         _set_status(f"Undone: back to {os.path.basename(old_path)}")
 
-    def _center_on_root(dlg, w=None, h=None):
-        """Center a dialog over the main window (else screen center)."""
-        try:
-            dlg.update_idletasks()
-            try:
-                root.update_idletasks()
-                rx, ry = root.winfo_rootx(), root.winfo_rooty()
-                rw, rh = root.winfo_width(), root.winfo_height()
-            except Exception:
-                rx, ry, rw, rh = 0, 0, 0, 0
-            dw = w or dlg.winfo_reqwidth()
-            dh = h or dlg.winfo_reqheight()
-            if rw > 1 and rh > 1:
-                x = rx + max(0, (rw - dw) // 2)
-                y = ry + max(0, (rh - dh) // 2)
-            else:
-                x = max(0, (dlg.winfo_screenwidth() - dw) // 2)
-                y = max(0, (dlg.winfo_screenheight() - dh) // 2)
-            if w and h:
-                dlg.geometry("%dx%d+%d+%d" % (w, h, x, y))
-            else:
-                dlg.geometry("+%d+%d" % (x, y))
-        except Exception:
-            pass
-
     def show_rename():
         r = state.get("result")
         if not r:
@@ -10608,17 +10738,8 @@ def run_gui(start_path=None):
         _pat0 = pattern_for_preset(_pid0, _cpat0)
         _base, _miss0 = suggest_base_name(
             r, _pat0, _inc0, old_path, replace_spaces=_rsp0)
-        dlg = tk.Toplevel(root)
-        dlg.title("Rename file")
-        dlg.configure(bg=BG)
-        dlg.transient(root)
-        dlg.grab_set()
-        dlg.resizable(False, False)
-        try:
-            if os.path.isfile(_ic):
-                dlg.iconbitmap(_ic)
-        except Exception:
-            pass
+        dlg = _dialog_create(root, "Rename file", bg=BG, modal=True,
+                             icon=_ic)
         tk.Label(dlg, text="Current name:", bg=BG, fg=MUTED,
                  font=FONT_SMALL, anchor="w").pack(fill="x", padx=16,
                                                    pady=(14, 0))
@@ -10738,6 +10859,7 @@ def run_gui(start_path=None):
                 _set_msg(f"Copy failed: {ex}", "#e17b7b")
 
         def _do_copy():
+            bar.flush_pending()
             try:
                 root.clipboard_clear()
                 root.clipboard_append(namevar.get().strip())
@@ -10798,6 +10920,7 @@ def run_gui(start_path=None):
         current_entry.bind("<Control-A>", _current_ctrl_a)
 
         def _do_rename():
+            bar.flush_pending()
             new_name = sanitize_filename_part(namevar.get(), limit=200)
             if not new_name:
                 _set_msg("Name is empty", "#e17b7b")
@@ -10835,7 +10958,7 @@ def run_gui(start_path=None):
               command=dlg.destroy).pack(side="right", padx=(0, 8))
         entry.bind("<Return>", lambda _e: _do_rename())
         dlg.bind("<Escape>", lambda _e: dlg.destroy())
-        _center_on_root(dlg)
+        _dialog_show(dlg, root)
 
     def show_batch(files):        # single app folder / non-package file keeps the old load behavior —
         # unless the folder actually holds game files (then batch-scan it)
@@ -10878,18 +11001,10 @@ def run_gui(start_path=None):
         except Exception as ex:
             statusvar.set(f"Error: {ex}")
             return
-        dlg = tk.Toplevel(root)
-        dlg.title(f"Batch rename ({len(plan)} items)")
-        dlg.configure(bg=BG)
-        dlg.transient(root)
-        dlg.grab_set()
-        dlg.geometry("860x600")
-        _center_on_root(dlg, 860, 600)
+        dlg = _dialog_create(root, f"Batch rename ({len(plan)} items)", bg=BG,
+                             modal=True, resizable=True, icon=_ic,
+                             size=(860, 600), close_on_escape=True)
         dlg.minsize(700, 480)
-        try:
-            dlg.resizable(True, True)
-        except Exception:
-            pass
         # bottom bar packed first so buttons never get pushed out of view
         btns = tk.Frame(dlg, bg=BG)
         btns.pack(side="bottom", fill="x", padx=14, pady=(6, 14))
@@ -11036,6 +11151,7 @@ def run_gui(start_path=None):
             _fill_rows()
 
         def _do_copy():
+            bar.flush_pending()
             try:
                 lines = []
                 for idx, item in enumerate(plan):
@@ -11050,6 +11166,7 @@ def run_gui(start_path=None):
                 msgvar.set(f"Copy failed: {ex}")
 
         def _do_rename():
+            bar.flush_pending()
             sel = [plan[i] for i in sorted(checked)
                    if plan[i]["status"] == "ok"]
             if not sel:
@@ -11092,6 +11209,7 @@ def run_gui(start_path=None):
               command=lambda: show_revert()).pack(side="left", padx=(8, 0))
         mkbtn(btns, text="Close", style="Ghost.TButton",
               command=dlg.destroy).pack(side="right")
+        _dialog_show(dlg, root, w=860, h=600)
 
     def show_revert(log_path=None):
         """Pick a batch_rename_*.log, preview it, revert selected rows."""
@@ -11114,18 +11232,10 @@ def run_gui(start_path=None):
             from tkinter import messagebox as _mb
         except Exception:
             _mb = None
-        rdlg = tk.Toplevel(root)
-        rdlg.title(f"Revert ({len(pairs)} entries)")
-        rdlg.configure(bg=BG)
-        rdlg.transient(root)
-        rdlg.grab_set()
-        rdlg.geometry("840x480")
-        _center_on_root(rdlg, 840, 480)
+        rdlg = _dialog_create(root, f"Revert ({len(pairs)} entries)", bg=BG,
+                              modal=True, resizable=True, icon=_ic,
+                              size=(840, 480), close_on_escape=True)
         rdlg.minsize(680, 380)
-        try:
-            rdlg.resizable(True, True)
-        except Exception:
-            pass
         rbtns = tk.Frame(rdlg, bg=BG)
         rbtns.pack(side="bottom", fill="x", padx=14, pady=(6, 14))
         rmsg = tk.StringVar(value=f"From: {os.path.basename(log_path)} — "
@@ -11227,6 +11337,7 @@ def run_gui(start_path=None):
               command=_rnone).pack(side="left", padx=(8, 0))
         mkbtn(rbtns, text="Close", style="Ghost.TButton",
               command=rdlg.destroy).pack(side="right")
+        _dialog_show(rdlg, root, w=840, h=480)
 
     # logic
     def pick():
@@ -11287,10 +11398,10 @@ def run_gui(start_path=None):
         if not r:
             statusvar.set("Open a file first")
             return
-        win = tk.Toplevel(root)
-        win.title("Properties - %s" % os.path.basename(r.get("path", "")))
-        win.configure(bg=CARD)
-        win.transient(root)
+        win = _dialog_create(root, "Properties - %s"
+                             % os.path.basename(r.get("path", "")),
+                             bg=CARD, resizable=True, icon=_ic,
+                             close_on_escape=True)
         rows = list(r.get("rows", []))
         txt = tk.Text(win, bg=CARD, fg=TEXT, font=("Consolas", 9),
                       borderwidth=0, highlightthickness=0, padx=12, pady=12,
@@ -11301,6 +11412,7 @@ def run_gui(start_path=None):
         txt.config(state="disabled")
         mkbtn(win, text="Close", style="Accent.TButton", bg=CARD,
               command=win.destroy).pack(pady=(0, 12))
+        _dialog_show(win, root)
 
     def extract_all():
         # LMAN-style "Extract Package": dump every listed entry to a folder.
@@ -11355,24 +11467,8 @@ def run_gui(start_path=None):
         import subprocess as _sp
         import threading as _th
         import time as _time
-        dlg = tk.Toplevel(root)
-        dlg.title(title)
-        dlg.transient(root)
-        try:
-            root.update_idletasks()
-            _rx, _ry = root.winfo_rootx(), root.winfo_rooty()
-            _rw, _rh = root.winfo_width(), root.winfo_height()
-            _dw, _dh = 460, 210
-            _dx = _rx + max((_rw - _dw) // 2, 0)
-            _dy = _ry + max((_rh - _dh) // 2, 0)
-            dlg.geometry(f"{_dw}x{_dh}+{_dx}+{_dy}")
-        except Exception:
-            dlg.geometry("460x210")
-        dlg.grab_set()
-        try:
-            dlg.configure(bg=CARD)
-        except Exception:
-            pass
+        dlg = _dialog_create(root, title, bg=CARD, modal=True,
+                             icon=_ic, size=(460, 210))
         _tvar = tk.StringVar(value=title + "...")
         tk.Label(dlg, textvariable=_tvar, bg=CARD, fg=TEXT,
                  font=(FONT[0], 10, "bold"), wraplength=420,
@@ -11626,6 +11722,7 @@ def run_gui(start_path=None):
                 root.after(0, statusvar.set, f"{title} failed: {ex}")
                 root.after(0, lambda: (_cancel()))
 
+        _dialog_show(dlg, root, w=460, h=210)
         _th.Thread(target=_reader, daemon=True).start()
 
     def _ask_passcode():
@@ -11633,24 +11730,8 @@ def run_gui(start_path=None):
         # standard), editable for PKGs with a custom passcode.
         # Returns the hex string, or None if cancelled.
         _res = {"code": None}
-        _d = tk.Toplevel(root)
-        _d.title("Passcode")
-        _d.transient(root)
-        try:
-            root.update_idletasks()
-            _rx, _ry = root.winfo_rootx(), root.winfo_rooty()
-            _rw, _rh = root.winfo_width(), root.winfo_height()
-            _dw, _dh = 380, 150
-            _d.geometry(f"{_dw}x{_dh}"
-                        f"+{_rx + max((_rw - _dw) // 2, 0)}"
-                        f"+{_ry + max((_rh - _dh) // 2, 0)}")
-        except Exception:
-            _d.geometry("380x150")
-        _d.grab_set()
-        try:
-            _d.configure(bg=CARD)
-        except Exception:
-            pass
+        _d = _dialog_create(root, "Passcode", bg=CARD, modal=True,
+                            icon=_ic, size=(380, 150))
         tk.Label(_d, text="PKG passcode (hex, 16 bytes):", bg=CARD, fg=TEXT,
                  font=(FONT[0], 10)).pack(padx=14, pady=(12, 4), anchor="w")
         _var = tk.StringVar(value="0" * 32)
@@ -11691,6 +11772,12 @@ def run_gui(start_path=None):
         _d.protocol("WM_DELETE_WINDOW", lambda: _no())
         _d.bind("<Return>", lambda _e: _ok())
         _d.bind("<Escape>", lambda _e: _no())
+        _dialog_show(_d, root, w=380, h=150)
+        try:
+            _ent.focus_set()
+            _ent.selection_range(0, "end")
+        except Exception:
+            pass
         root.wait_window(_d)
         return _res["code"]
 
@@ -13039,7 +13126,11 @@ def run_gui(start_path=None):
             root.dnd_bind("<<Drop>>", _on_drop)
         except Exception as ex:
             statusvar.set(f"Drop disabled: {ex}")
-    root.after(2500, lambda: check_updates())
+    try:
+        if bool(_load_settings().get("update_check", True)):
+            root.after(2500, lambda: check_updates())
+    except Exception:
+        pass
     try:
         if _load_settings().get("pinned"):
             toggle_pin(True)
@@ -13087,44 +13178,7 @@ def run_gui(start_path=None):
         # (verified: FindWindow match). The native frame stays: snap +
         # min/max/close work.
         def _dark_frame():
-            try:
-                import ctypes as _ct
-                _hwnd = _ct.windll.user32.GetParent(root.winfo_id())
-                if not _hwnd:
-                    return False
-                _dark = _ct.c_int(1)
-                # 20 = DWMWA_USE_IMMERSIVE_DARK_MODE (Win11), 19 = older value
-                if _ct.windll.dwmapi.DwmSetWindowAttribute(
-                        _hwnd, 20, _ct.byref(_dark), _ct.sizeof(_dark)) != 0:
-                    _ct.windll.dwmapi.DwmSetWindowAttribute(
-                        _hwnd, 19, _ct.byref(_dark), _ct.sizeof(_dark))
-                # 33 = DWMWA_WINDOW_CORNER_PREFERENCE, 1 = square corners
-                # (2 = round; the anti-aliased round edge looked blurry
-                # against the dark app, so keep the frame a crisp rectangle)
-                try:
-                    _round = _ct.c_int(1)
-                    _ct.windll.dwmapi.DwmSetWindowAttribute(
-                        _hwnd, 33, _ct.byref(_round), _ct.sizeof(_round))
-                except Exception:
-                    pass
-
-                def _dwm_color(value):
-                    h = value.lstrip("#")
-                    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
-                    return _ct.c_uint(r | (g << 8) | (b << 16))
-
-                # 35 caption, 36 caption text, 34 window border (Win11 22000+;
-                # older builds simply ignore these)
-                for _attr, _hex in ((35, BG), (36, TEXT), (34, BORDER)):
-                    try:
-                        _col = _dwm_color(_hex)
-                        _ct.windll.dwmapi.DwmSetWindowAttribute(
-                            _hwnd, _attr, _ct.byref(_col), _ct.sizeof(_col))
-                    except Exception:
-                        pass
-                return True
-            except Exception:
-                return False
+            return _apply_dark_frame(root, BG, TEXT, BORDER)
 
         _frame_dark = _dark_frame()
 
