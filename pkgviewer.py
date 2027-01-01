@@ -2,6 +2,7 @@
 """PKG Viewer - PS2/PS3 (ISO) + PS3 (PKG/folder) + PS4 + PS5 (FIH/CNT) + Switch (NSP/PFS0, XCI/HFS0). Clean dark UI (tkinter) + CLI --info mode."""
 import io
 import json
+import math
 import os
 import struct
 import sys
@@ -382,7 +383,61 @@ def _rbtn_kind_of(style):
     return "accent"
 
 
-def _rbtn_face_image(w, h, radius, color, stroke=None, color2=None):
+# Wi-Fi lead icon geometry (mirrors the Wi-Fi arcs on PKG Sender's brand /
+# send button): three nested arcs opening upward around a bottom dot.
+_WIFI_GLYPH_ASPECT = 1.294  # glyph bounding width / height
+
+
+def _wifi_glyph_image(w, h, color, ss=4):
+    """Render an anti-aliased Wi-Fi signal glyph into a w x h RGBA image.
+
+    Classic Wi-Fi mark: a dot at the bottom centre with three nested
+    arcs opening upward (45 degree sweep each side). Drawn as a
+    supersampled mask, downsampled with LANCZOS and colourised so the
+    arcs stay smooth at small button sizes. The glyph is fit and centred
+    inside the box. Returns None when PIL is missing or the box is too
+    small.
+    """
+    if not _PIL_OK or w < 3 or h < 3:
+        return None
+    try:
+        rgb = _PILImageColor.getrgb(color)
+    except Exception:
+        rgb = (228, 228, 231)
+    ss = max(1, int(ss))
+    W, H = int(w) * ss, int(h) * ss
+    mask = _PILImage.new("L", (W, H), 0)
+    d = _PILDraw.Draw(mask)
+    # Glyph geometry in units of glyph height (0 top .. 1 bottom).
+    S = min(W / _WIFI_GLYPH_ASPECT, float(H))
+    cx = W / 2.0
+    cy = (H - S) / 2.0 + 0.888 * S   # centre of the arcs and the dot
+    t = 0.14 * S                     # stroke thickness
+    rd = 0.112 * S                   # dot radius
+    # outermost ring first: each ring's inner wedge clear must not erase
+    # the smaller rings, so they are painted after it
+    rings = (0.816 * S, 0.558 * S, 0.300 * S)
+    start, end = 225, 315            # 0 = 3 o'clock, 270 = up (PIL angles)
+    for r in rings:
+        R, ri = r + t / 2.0, r - t / 2.0
+        d.pieslice([cx - R, cy - R, cx + R, cy + R], start, end, fill=255)
+        d.pieslice([cx - ri, cy - ri, cx + ri, cy + ri], start, end, fill=0)
+        # round caps on both arc ends
+        for ang in (start, end):
+            ex = cx + r * math.cos(math.radians(ang))
+            ey = cy + r * math.sin(math.radians(ang))
+            d.ellipse([ex - t / 2.0, ey - t / 2.0,
+                       ex + t / 2.0, ey + t / 2.0], fill=255)
+    d.ellipse([cx - rd, cy - rd, cx + rd, cy + rd], fill=255)
+    if ss > 1:
+        mask = mask.resize((int(w), int(h)), _PILImage.LANCZOS)
+    img = _PILImage.new("RGBA", (int(w), int(h)), (rgb[0], rgb[1], rgb[2], 0))
+    img.putalpha(mask)
+    return img
+
+
+def _rbtn_face_image(w, h, radius, color, stroke=None, color2=None,
+                     lead_icon=None, icon_color=None, icon_box=None):
     s = 3
     img = _PILImage.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
     mask = _PILImage.new("L", (w * s, h * s), 0)
@@ -404,6 +459,19 @@ def _rbtn_face_image(w, h, radius, color, stroke=None, color2=None):
         _PILDraw.Draw(img).rounded_rectangle(
             [0, 0, w * s - 1, h * s - 1], radius=radius * s,
             outline=stroke, width=s)
+    if lead_icon == "wifi" and icon_box:
+        try:
+            ix, iy, iw, ih = (int(v) for v in icon_box)
+            iw, ih = min(iw, w - ix), min(ih, h - iy)
+            if iw >= 3 and ih >= 3 and ix >= 0 and iy >= 0:
+                # drawn at the face's supersampled resolution, so the final
+                # LANCZOS downsample also anti-aliases the glyph edges
+                glyph = _wifi_glyph_image(iw * s, ih * s,
+                                          icon_color or color, ss=1)
+                if glyph is not None:
+                    img.alpha_composite(glyph, (ix * s, iy * s))
+        except Exception:
+            pass
     return img.resize((w, h), _PILImage.LANCZOS)
 
 
@@ -448,10 +516,11 @@ class RoundedButton(_tk.Button):
     def __init__(self, parent, text="", textvariable=None, style="Accent.TButton",
                  kind=None, command=None, bg=_RBTN_DEFAULT_BG,
                  font=_RBTN_DEFAULT_FONT, radius=None,
-                 cursor="hand2", **kw):
+                 cursor="hand2", lead_icon=None, **kw):
         self._kind = kind or _rbtn_kind_of(style)
         self._text = text
         self._var = textvariable
+        self._lead_icon = lead_icon if (lead_icon and _PIL_OK) else None
         self._radius = (radius if radius is not None else
                         (_RBTN_RADIUS_SMALL
                          if self._kind in ("mini", "mini_accent")
@@ -463,14 +532,32 @@ class RoundedButton(_tk.Button):
         self._pil = {}
         self._pressed = False
         self._hovered = False
-        super().__init__(parent, text=text, textvariable=textvariable,
-                         font=font, fg=self._pal["fg"],
-                         activeforeground=self._pal["fg"],
-                         disabledforeground=self._pal["disabled_fg"],
-                         bg=bg, activebackground=bg,
-                         borderwidth=0, relief="flat", highlightthickness=0,
-                         overrelief="flat", padx=0, pady=0, cursor=cursor,
-                         compound="center", command=command, **kw)
+        # With a lead icon the Tk label needs a padded display string (the
+        # icon shares the centred text block). Keep the real label in
+        # self._text / self._var so cget("text") stays clean.
+        self._disp_var = None
+        if self._lead_icon:
+            init = self._label()
+            self._disp_var = _tk.StringVar(master=parent, value=init)
+            super().__init__(parent, textvariable=self._disp_var,
+                             font=font, fg=self._pal["fg"],
+                             activeforeground=self._pal["fg"],
+                             disabledforeground=self._pal["disabled_fg"],
+                             bg=bg, activebackground=bg,
+                             borderwidth=0, relief="flat",
+                             highlightthickness=0, overrelief="flat",
+                             padx=0, pady=0, cursor=cursor,
+                             compound="center", command=command, **kw)
+        else:
+            super().__init__(parent, text=text, textvariable=textvariable,
+                             font=font, fg=self._pal["fg"],
+                             activeforeground=self._pal["fg"],
+                             disabledforeground=self._pal["disabled_fg"],
+                             bg=bg, activebackground=bg,
+                             borderwidth=0, relief="flat",
+                             highlightthickness=0, overrelief="flat",
+                             padx=0, pady=0, cursor=cursor,
+                             compound="center", command=command, **kw)
         self._refresh()
         self.bind("<Enter>", lambda _e: self._set_hover(True))
         self.bind("<Leave>", lambda _e: self._set_hover(False))
@@ -494,20 +581,51 @@ class RoundedButton(_tk.Button):
             pass
         return self._text
 
+    def _lead_layout(self, label):
+        """Display string + icon box size for the lead icon.
+
+        The icon lives inside the centred text block: leading spaces of
+        the same font reserve exactly (icon box + gap) pixels, so Tk's
+        own centring keeps [icon + gap + label] centred in the button.
+        Returns (display_label, icon_w, icon_h).
+        """
+        if not self._lead_icon or not label:
+            return label, 0, 0
+        lh = self._font.metrics("linespace")
+        ih = max(9, min(18, lh - 1))
+        gap = max(4, int(round(ih * 0.35)))
+        sp = max(1, self._font.measure(" "))
+        iw_want = max(ih, int(round(ih * _WIFI_GLYPH_ASPECT)))
+        k = max(1, int(round((iw_want + gap) / float(sp))))
+        iw = max(3, k * sp - gap)
+        return (" " * k) + label, iw, ih
+
     def _refresh(self):
-        label = self._label()
+        raw = self._label()
+        label, iw, ih = self._lead_layout(raw)
+        if self._disp_var is not None:
+            try:
+                self._disp_var.set(label)
+            except Exception:
+                pass
         tw = self._font.measure(label) if label else 0
         lh = self._font.metrics("linespace")
         w = max(tw + 2 * self._padx, 2 * self._radius + 12)
         h = lh + 2 * self._pady
         pal = self._pal
-        specs = (("normal", "face", "face2", "stroke"),
-                 ("hover", "hover", "hover2", "hover_stroke"),
-                 ("pressed", "pressed", None, "stroke"),
-                 ("disabled", "disabled_face", None, "disabled_stroke"))
+        box = None
+        if self._lead_icon and iw >= 3:
+            box = (max(0, (w - tw) // 2), max(0, (h - ih) // 2), iw, ih)
+        specs = (("normal", "face", "face2", "stroke", pal["fg"]),
+                 ("hover", "hover", "hover2", "hover_stroke", pal["fg"]),
+                 ("pressed", "pressed", None, "stroke", pal["fg"]),
+                 ("disabled", "disabled_face", None, "disabled_stroke",
+                  pal["disabled_fg"]))
         self._pil = {k: _rbtn_face_image(w, h, self._radius, pal[c],
-                                        pal.get(st), pal.get(c2))
-                     for k, c, c2, st in specs}
+                                        pal.get(st), pal.get(c2),
+                                        lead_icon=self._lead_icon,
+                                        icon_color=ic, icon_box=box)
+                     for k, c, c2, st, ic in specs}
         self._imgs = {k: _PILImageTk.PhotoImage(im)
                       for k, im in self._pil.items()}
         try:
@@ -553,6 +671,8 @@ class RoundedButton(_tk.Button):
         if isinstance(cnf, str) and not kw:
             if cnf == "text":
                 return self._text
+            if cnf == "lead_icon":
+                return self._lead_icon
             return super().configure(cnf)
         opts = dict(kw)
         dirty = False
@@ -577,12 +697,18 @@ class RoundedButton(_tk.Button):
                 dirty = True
         if "textvariable" in opts:
             self._var = opts.pop("textvariable")
-            opts["textvariable"] = self._var
+            if self._disp_var is None:
+                opts["textvariable"] = self._var
             self._watch_var()
             dirty = True
         if "text" in opts:
             self._text = opts.pop("text")
-            opts["text"] = self._text
+            if self._disp_var is None:
+                opts["text"] = self._text
+            dirty = True
+        if "lead_icon" in opts:
+            self._lead_icon = (opts.pop("lead_icon")
+                               if _PIL_OK else None) or None
             dirty = True
         if "bg" in opts or "background" in opts:
             opts["activebackground"] = opts.get("bg", opts.get("background"))
@@ -600,6 +726,8 @@ class RoundedButton(_tk.Button):
     def cget(self, key):
         if key == "text":
             return self._text
+        if key == "lead_icon":
+            return self._lead_icon
         return super().cget(key)
 
     def __setitem__(self, key, value):
@@ -610,17 +738,19 @@ class RoundedButton(_tk.Button):
 
 
 def mkbtn(parent, text="", textvariable=None, style="Accent.TButton",
-          command=None, bg=_RBTN_DEFAULT_BG, font=_RBTN_DEFAULT_FONT, **kw):
+          command=None, bg=_RBTN_DEFAULT_BG, font=_RBTN_DEFAULT_FONT,
+          lead_icon=None, **kw):
     """Make a rounded button; falls back to ttk.Button without PIL."""
     if _TK_OK and _PIL_OK:
         return RoundedButton(parent, text=text, textvariable=textvariable,
                              style=style, command=command, bg=bg, font=font,
-                             **kw)
+                             lead_icon=lead_icon, **kw)
     from tkinter import ttk as _ttk
-    # RoundedButton-only options (kind=...) must not reach ttk.Button: Tk
-    # raises TclError("unknown option -kind") and run_gui dies at the first
-    # mini button (startup crash on machines without Pillow, e.g. the .deb
-    # that does not pull python3-pil in). Keep only what the widget takes.
+    # RoundedButton-only options (kind=..., lead_icon=...) must not reach
+    # ttk.Button: Tk raises TclError("unknown option -kind") and run_gui
+    # dies at the first mini button (startup crash on machines without
+    # Pillow, e.g. the .deb that does not pull python3-pil in). Keep only
+    # what the widget takes; the plain label text still reads clean.
     btn = _ttk.Button(parent)
     supported = set(btn.keys())
     safe = {k: v for k, v in kw.items() if k in supported}
@@ -9687,8 +9817,9 @@ def run_gui(start_path=None):
         iconbtn = mkbtn(bottombar, text="\u2699  File icons...",
                         style="Ghost.TButton", bg=BG, font=(FONT[0], 8),
                         command=lambda: show_file_icons())
-    sendbtn = mkbtn(bottombar, text="\u2192  Send to PKG Sender",
-                    style="Ghost.TButton", bg=BG, font=(FONT[0], 8),
+    sendbtn = mkbtn(bottombar, text="Send to PKG Sender",
+                    lead_icon="wifi", style="Ghost.TButton",
+                    bg=BG, font=(FONT[0], 8),
                     command=lambda: send_current_to_pkg_sender())
     try:
         sendbtn.config(state="disabled")
