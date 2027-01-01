@@ -7,6 +7,7 @@ Pre-release for testing. Stable remains 1.20.5.
 
 ## PKG Sender handoff
 - New **Send to PKG Sender** button: hands the open `.pkg` to PKG Sender — delivered to a running instance over its local IPC, or queued in its inbox and PKG Sender is started for you (`.pkg` only)
+- The bottom-bar **Send to PKG Sender** button now shows a Wi-Fi signal icon (matching PKG Sender) instead of the arrow
 
 ## `.elf` payloads
 - `.elf` fallback: PKG Viewer registers a `.elf` handler and icon while PayloadSync is not installed, and double-clicking an `.elf` file shows a small prompt offering the PayloadSync download
