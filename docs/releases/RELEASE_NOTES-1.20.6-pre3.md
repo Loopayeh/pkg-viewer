@@ -23,3 +23,7 @@ Pre-release for testing. Stable remains 1.20.5.
 - PyInstaller builds use `optimize=2` (docstrings and asserts stripped) and ship no loose `.py` sources
 - The optional PS4 worker is stored compressed in the bundled `orbis_worker_blob` module and only written to a temporary folder while a PS4 job runs
 - The Windows installer removes legacy loose `orbis_full.py` and old loose `tkinterdnd2` `.py`/`.pyc` files on upgrade
+
+## Downloads
+- Windows Setup (`PKGViewer-Setup-1.20.6-pre3.exe`) is the main download; the Windows portable zip, Linux `.deb` / `.tar.gz` and the macOS x86_64 (Intel) zip are included
+- The macOS arm64 (Apple Silicon) build is not included in this pre-release
