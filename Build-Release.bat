@@ -14,7 +14,10 @@ rem   set SIGN_METADATA=C:\path\metadata.json
 rem Without either variable the build stays unsigned, as before.
 rem The Setup exe needs its own signature too - see installer.iss.
 cd /d "%~dp0"
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name PKGViewer --icon assets\logo.ico --add-data "assets;assets" --add-data "assets_about.png;." --add-data "orbis_full.py;." --collect-submodules PIL --collect-all tkinterdnd2 --collect-all pytsk3 pkgviewer.py
+rem optimize=2 strips docstrings and asserts from all bundled bytecode.
+rem The PS4 worker is bundled compressed inside orbis_worker_blob (compiled
+rem into the PYZ; no loose .py data file is shipped).
+python -m PyInstaller --noconfirm --clean --onefile --windowed --optimize 2 --name PKGViewer --icon assets\logo.ico --add-data "assets;assets" --add-data "assets_about.png;." --hidden-import orbis_worker_blob --collect-submodules PIL --collect-data tkinterdnd2 --collect-submodules tkinterdnd2 --collect-all pytsk3 pkgviewer.py
 echo.
 echo Built: dist\PKGViewer.exe
 call :sign_exe dist\PKGViewer.exe

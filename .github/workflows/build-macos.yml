@@ -56,10 +56,11 @@ jobs:
           ICON_ARG=""
           [ -f icon.icns ] && ICON_ARG="--icon icon.icns"
           python -m PyInstaller --noconfirm --clean --windowed \
+            --optimize 2 --strip \
             --name PKGViewer $ICON_ARG \
             --add-data "assets:assets" \
             --add-data "assets_about.png:." \
-            --add-data "orbis_full.py:." \
+            --hidden-import orbis_worker_blob \
             --collect-submodules PIL \
             pkgviewer.py
 

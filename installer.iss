@@ -27,6 +27,12 @@ UsePreviousTasks=yes
 ; SignedUninstaller=yes
 ; SignedUninstallerDir=dist
 
+[InstallDelete]
+; Older builds shipped the PS4 worker as a loose orbis_full.py data file.
+; Remove any leftovers from previous installs (onedir _internal + legacy root).
+Type: files; Name: "{app}\orbis_full.py"
+Type: files; Name: "{app}\_internal\orbis_full.py"
+
 [Files]
 ; onedir layout: no 37 MB self-extract on every launch, so the app opens
 ; in well under a second on a warm start (the portable single exe stays).
