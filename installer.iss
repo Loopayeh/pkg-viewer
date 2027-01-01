@@ -32,6 +32,10 @@ UsePreviousTasks=yes
 ; Remove any leftovers from previous installs (onedir _internal + legacy root).
 Type: files; Name: "{app}\orbis_full.py"
 Type: files; Name: "{app}\_internal\orbis_full.py"
+; Older builds also copied tkinterdnd2's Python sources into _internal as
+; data; the hardened build bundles them inside the PYZ only. Clean them up.
+Type: files; Name: "{app}\_internal\tkinterdnd2\*.py"
+Type: files; Name: "{app}\_internal\tkinterdnd2\*.pyc"
 
 [Files]
 ; onedir layout: no 37 MB self-extract on every launch, so the app opens
