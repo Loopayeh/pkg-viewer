@@ -24,6 +24,57 @@ import urllib.error as _urlerror  # noqa: F401 (kept for future retries)
 import urllib.request as _ureq
 
 
+UPDATE_REPO_ENV = "PKGVIEWER_UPDATE_REPO"
+_REPO_PART = r"[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?"
+_REPO_RE = _re.compile(r"^%s/[A-Za-z0-9_.-]+$" % _REPO_PART)
+
+
+def normalize_update_repo(value):
+    """Normalize an update repository override to ``owner/repo``.
+
+    Accepts ``owner/repo``, ``owner/repo.git`` or a full
+    ``https://github.com/owner/repo`` URL. Returns "" for empty/invalid input.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    text = _re.sub(r"^https?://(?:www\.)?github\.com/", "", text,
+                   flags=_re.I)
+    text = text.strip().strip("/")
+    if text.lower().endswith(".git"):
+        text = text[:-4]
+    text = text.strip("/")
+    if not _REPO_RE.fullmatch(text):
+        return ""
+    owner, name = text.split("/", 1)
+    if name in (".", ".."):
+        return ""
+    return "%s/%s" % (owner, name)
+
+
+def resolve_update_repo(default_repo, setting="", environ=None):
+    """Release repository used by the self-update check.
+
+    Priority: ``PKGVIEWER_UPDATE_REPO`` environment variable > ``update_repo``
+    setting in settings.json > *default_repo* (``UPDATE_REPO`` in
+    pkgviewer.py). Invalid overrides are ignored so a typo never breaks
+    updates. The default is the development repository; point the override at
+    a public release-only repository when publishing closed-source builds.
+    """
+    env = _os.environ if environ is None else environ
+    base = normalize_update_repo(default_repo) or str(default_repo or "").strip()
+    try:
+        env_val = normalize_update_repo(env.get(UPDATE_REPO_ENV))
+    except Exception:
+        env_val = ""
+    if env_val:
+        return env_val
+    set_val = normalize_update_repo(setting)
+    if set_val:
+        return set_val
+    return base
+
+
 def parse_version(s):
     """Version string -> comparable key.
 
@@ -122,23 +173,46 @@ def select_release(releases, include_prereleases=False):
     return best
 
 
-def fetch_latest(repo, timeout=12, include_prereleases=False):
+def fetch_latest(repo, timeout=12, token=None, include_prereleases=False):
     """Return the newest GitHub release dict, or None (no release / private
     repo / no network). Never raises. Keys: tag, name, body,
     assets[{name,url,size}]. Stable releases only unless include_prereleases.
+
+    A GitHub token (argument, PKGVIEWER_GH_TOKEN or GITHUB_TOKEN env) lets a
+    private repository's releases be read; it is only sent when provided. A
+    public repository needs no token. If a token is rejected, the request is
+    retried once without it so a stale token never hides a public release.
     """
     url = _os.environ.get("PKGVIEWER_UPDATE_API") or \
         "https://api.github.com/repos/%s/releases?per_page=100" % repo
-    req = _ureq.Request(url, headers={
+    token = (token or _os.environ.get("PKGVIEWER_GH_TOKEN")
+             or _os.environ.get("GITHUB_TOKEN"))
+    headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "%s updater" % repo,
         "X-GitHub-Api-Version": "2022-11-28",
-    })
-    try:
+    }
+    if token:
+        headers["Authorization"] = "Bearer %s" % token
+
+    def _get(hdrs):
+        req = _ureq.Request(url, headers=hdrs)
         with _ureq.urlopen(req, timeout=timeout) as r:
-            data = _json.loads(r.read().decode("utf-8", "replace"))
+            return _json.loads(r.read().decode("utf-8", "replace"))
+
+    try:
+        data = _get(headers)
     except Exception:
-        return None
+        if not token:
+            return None
+        # A stale/invalid token makes GitHub reject even public repositories:
+        # retry anonymously so a public release repo works without a token.
+        try:
+            anon = {k: v for k, v in headers.items()
+                    if k != "Authorization"}
+            data = _get(anon)
+        except Exception:
+            return None
     if isinstance(data, dict):
         data = [data]
     if not isinstance(data, list):

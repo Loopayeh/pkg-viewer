@@ -76,9 +76,35 @@ PKGViewer.bat
 ## Build from source
 
 ```bat
-pip install pyinstaller pillow
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name PKGViewer --icon assets\logo.ico --add-data "assets;assets" --add-data "assets_about.png;." --collect-submodules PIL pkgviewer.py
+pip install pyinstaller pillow cryptography mkpfs tkinterdnd2 pytsk3
+python -m PyInstaller --noconfirm --clean --onefile --windowed --optimize 2 --name PKGViewer --icon assets\logo.ico --add-data "assets;assets" --add-data "assets_about.png;." --hidden-import orbis_worker_blob --collect-submodules PIL --collect-data tkinterdnd2 --collect-submodules tkinterdnd2 --collect-all pytsk3 pkgviewer.py
 ```
+
+Installer (onedir) layout: `python -m PyInstaller --noconfirm --clean PKGViewer.spec`.
+
+## Semi-closed source / closed-source release
+
+The source repository can stay private while users still get builds and self-updates: keep the source in the development repository and publish binaries from a separate **public release-only repository** (Releases page with the Setup exe, portable exe, macOS zips, checksums and notes — no source).
+
+The self-update check reads GitHub releases from `Loopayeh/pkg-viewer` by default. To point shipped builds at a public release-only repository, use either override (environment wins over the setting; invalid values are ignored and fall back to the default):
+
+- Environment variable `PKGVIEWER_UPDATE_REPO` — e.g. `owner/pkg-viewer-releases`
+- Setting `update_repo` in `settings.json` — `%APPDATA%\PKGViewer\settings.json` on Windows, `~/.config/pkgviewer/settings.json` on Linux/macOS
+
+Both accept `owner/repo`, `owner/repo.git` or a full `https://github.com/owner/repo` URL. The release check also honors an optional `PKGVIEWER_GH_TOKEN` / `GITHUB_TOKEN` for reading a private repo's releases, and retries anonymously if that token is rejected so a public release repo works without tokens.
+
+What hardened builds do (Windows/macOS PyInstaller builds):
+
+- Python is compiled with `optimize=2` into the bundled PYZ bytecode archive: no `.py` source files are shipped as data, and docstrings plus `assert` statements are stripped.
+- The optional PS4 extract/build worker (`orbis_full.py`) is not shipped as a loose readable data file; its source is stored compressed in the bundled `orbis_worker_blob` module (inside the PYZ) and written to a temporary folder only while a PS4 job runs, then deleted.
+- Symbol tables are stripped where PyInstaller supports it (macOS/Linux; not Windows), UPX stays enabled when available, and no debug info is included.
+- The Windows installer removes old loose `orbis_full.py` leftovers on upgrade (`[InstallDelete]` in `installer.iss`).
+
+Honest limits — this is source-hiding, not DRM:
+
+- Python bytecode in the PYZ can still be extracted and decompiled or disassembled by a determined user; names, constants, URLs and logic remain recoverable. Do not put secrets or keys in the client (the app has none).
+- Bundled assets, screenshots, release notes and the compressed worker blob are recoverable by anyone who inspects the executable; the worker is briefly materialized as readable source in a temp folder during a PS4 job (that optional feature needs an external Python with pythonnet and `LibOrbisPkg.dll`).
+- The Linux `.deb` / tarball helper scripts ([linux/](linux/)) intentionally install plain `pkgviewer.py` / `updater.py` for system Python and are not obfuscated; use the PyInstaller builds when source hiding matters.
 
 ## Support
 

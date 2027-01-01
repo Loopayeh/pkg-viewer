@@ -11671,7 +11671,15 @@ def run_gui(start_path=None):
                 root.after(0, _ui)
             except Exception:
                 pass
-        _up.check_in_background(UPDATE_REPO, _done,
+        try:
+            _cfg_repo = (_load_settings() or {}).get("update_repo", "")
+        except Exception:
+            _cfg_repo = ""
+        try:
+            _repo = _up.resolve_update_repo(UPDATE_REPO, _cfg_repo)
+        except Exception:
+            _repo = UPDATE_REPO
+        _up.check_in_background(_repo, _done,
                                 include_prereleases=_inc_pre)
 
     def _show_update_dialog_when_ready(info, tries=0):
@@ -12754,6 +12762,7 @@ def run_gui(start_path=None):
         dlg.protocol("WM_DELETE_WINDOW", lambda: _cancel())
 
         def _reader():
+            _tmpdir = ""
             try:
                 import shutil as _sh
                 if getattr(sys, "frozen", False):
@@ -12762,19 +12771,26 @@ def run_gui(start_path=None):
                     # just reopened an empty app window). Find a real python.
                     _py = (_sh.which("python") or _sh.which("py")
                            or "python")
-                    _base = getattr(sys, "_MEIPASS", None) or ""
-                    _wrk = os.path.join(_base, "orbis_full.py")
-                    if not _base or not os.path.isfile(_wrk):
-                        # dev fallback: script next to the exe
-                        _wrk = os.path.join(
-                            os.path.dirname(sys.executable),
-                            "orbis_full.py")
+                    # The worker source is carried compressed inside the PYZ
+                    # (orbis_worker_blob) instead of shipping a loose .py data
+                    # file next to the exe. Materialize it in a private temp
+                    # folder only for the duration of this job.
+                    try:
+                        import tempfile as _tf
+                        import orbis_worker_blob as _owb
+                        _tmpdir = _tf.mkdtemp(prefix="pkgviewer_orbis_")
+                        _wrk = os.path.join(_tmpdir, "orbis_full.py")
+                        with open(_wrk, "w", encoding="utf-8",
+                                  newline="\n") as _wf:
+                            _wf.write(_owb.worker_source())
+                    except Exception:
+                        _wrk = ""
                 else:
                     _py = sys.executable or "python"
                     _wrk = os.path.join(
                         os.path.dirname(os.path.abspath(__file__)),
                         "orbis_full.py")
-                if not os.path.isfile(_wrk):
+                if not _wrk or not os.path.isfile(_wrk):
                     root.after(0, statusvar.set,
                                f"{title} failed: worker script not found")
                     root.after(0, dlg.destroy)
@@ -12915,6 +12931,13 @@ def run_gui(start_path=None):
             except Exception as ex:
                 root.after(0, statusvar.set, f"{title} failed: {ex}")
                 root.after(0, lambda: (_cancel()))
+            finally:
+                if _tmpdir:
+                    try:
+                        import shutil as _shc
+                        _shc.rmtree(_tmpdir, ignore_errors=True)
+                    except Exception:
+                        pass
 
         _dialog_show(dlg, root, w=460, h=210)
         _th.Thread(target=_reader, daemon=True).start()
