@@ -8755,32 +8755,124 @@ def _is_pkgviewer_elf_icon_value(value, icon_path=None):
         return False
 
 
+def _payloadsync_default_exe():
+    """Path of the standard per-user PayloadSync.exe (whether it exists)."""
+    try:
+        la = os.environ.get("LOCALAPPDATA") or ""
+        if not la:
+            return ""
+        return os.path.join(la, "Programs", "PayloadSync", "PayloadSync.exe")
+    except Exception:
+        return ""
+
+
+def _in_payloadsync_default_dir(path):
+    """True when *path* lies inside %LOCALAPPDATA%\\Programs\\PayloadSync."""
+    try:
+        d = _payloadsync_default_exe()
+        if not d or not path:
+            return False
+        folder = os.path.normcase(os.path.abspath(os.path.dirname(d)))
+        p = os.path.normcase(os.path.abspath(path))
+        return p == folder or p.startswith(folder + os.sep)
+    except Exception:
+        return False
+
+
+def _payloadsync_folder_healthy(exe_path):
+    """True when *exe_path* sits in a complete folder build.
+
+    PayloadSync's PyInstaller onedir build keeps its encrypted UI bundles in
+    ``_internal`` next to the exe (PayloadSync webbundle.py: MAIN_BUNDLE =
+    webbundle.bin, SENDER_BUNDLE = senderbundle.bin). A folder without both
+    files is a broken leftover from an interrupted uninstall/upgrade.
+    """
+    try:
+        if not exe_path or not os.path.isfile(exe_path):
+            return False
+        internal = os.path.join(os.path.dirname(os.path.abspath(exe_path)),
+                                "_internal")
+        return (os.path.isfile(os.path.join(internal, "webbundle.bin"))
+                and os.path.isfile(os.path.join(internal, "senderbundle.bin")))
+    except Exception:
+        return False
+
+
 def _payloadsync_find_exe():
-    """Return PayloadSync.exe when PayloadSync is installed, else None."""
+    """Return PayloadSync.exe when PayloadSync is installed and healthy.
+
+    A leftover exe (e.g. after an interrupted uninstall) must not count as
+    installed, or PKG Viewer would hand .elf files to a broken PayloadSync
+    instead of showing its fallback prompt. A candidate is accepted when:
+      * it belongs to a registered install (HKCU uninstall entry under the
+        PayloadSync AppId key or a matching "PayloadSync" display name):
+        its install location / icon exe, or the default per-user install
+        dir, while the exe exists;
+      * it is a complete folder build: ``_internal\\webbundle.bin`` and
+        ``_internal\\senderbundle.bin`` sit next to it;
+      * it is a portable / single-file exe found on PATH or at an explicit
+        non-default registered/hinted path (never a leftover inside the
+        default Programs\\PayloadSync folder).
+    """
     try:
         if not sys.platform.startswith("win"):
             return None
-        cands = []
-        la = os.environ.get("LOCALAPPDATA") or ""
-        if la:
-            cands.append(os.path.join(la, "Programs", "PayloadSync",
-                                      "PayloadSync.exe"))
-        hints = ("InstallLocation", "InstallPath", "ExePath", "Path")
-        cands += _reg_hint_exe_candidates(r"Software\Loopayeh\PayloadSync",
-                                          hints, "PayloadSync.exe")
-        cands += _reg_hint_exe_candidates(
-            r"Software\Loopayeh\PayloadSync\Capabilities", hints,
-            "PayloadSync.exe")
-        cands += _uninstall_exe_candidates(
+        default_exe = _payloadsync_default_exe()
+        # (a) Registered install: uninstall entry (fixed AppId key or matching
+        # display name) makes its install location / icon exe trustworthy.
+        reg_cands = _uninstall_exe_candidates(
             ("PayloadSync",), (_PAYLOADSYNC_UNINSTALL_KEY,), "PayloadSync.exe")
         try:
+            entries = _uninstall_entries() or []
+        except Exception:
+            entries = []
+        fixed_key = _PAYLOADSYNC_UNINSTALL_KEY.strip().lower()
+        registered = any(
+            isinstance(ent, dict) and (
+                str(ent.get("display_name") or "").strip().lower()
+                == "payloadsync"
+                or str(ent.get("key") or "").strip().lower() == fixed_key)
+            for ent in entries)
+        if registered and default_exe:
+            reg_cands.append(default_exe)
+        exe = _first_existing_file(reg_cands)
+        if exe:
+            return exe
+        # Explicit path hints + PATH lookup.
+        hints = ("InstallLocation", "InstallPath", "ExePath", "Path")
+        hint_cands = _reg_hint_exe_candidates(
+            r"Software\Loopayeh\PayloadSync", hints, "PayloadSync.exe")
+        hint_cands += _reg_hint_exe_candidates(
+            r"Software\Loopayeh\PayloadSync\Capabilities", hints,
+            "PayloadSync.exe")
+        which_exe = None
+        try:
             import shutil
-            w = shutil.which("PayloadSync.exe")
-            if w:
-                cands.append(w)
+            which_exe = shutil.which("PayloadSync.exe")
         except Exception:
             pass
-        return _first_existing_file(cands)
+        # (b) Complete folder build next to the exe (default dir, hints, PATH).
+        folder_cands = []
+        if default_exe:
+            folder_cands.append(default_exe)
+        folder_cands += hint_cands
+        if which_exe:
+            folder_cands.append(which_exe)
+        for cand in folder_cands:
+            if _payloadsync_folder_healthy(cand):
+                return os.path.abspath(cand)
+        # (c) Portable / single-file exe: exists at an explicit non-default
+        # path or on PATH. Never accept a leftover in Programs\PayloadSync.
+        for cand in hint_cands + ([which_exe] if which_exe else []):
+            try:
+                if not cand or not os.path.isfile(cand):
+                    continue
+                if _in_payloadsync_default_dir(cand):
+                    continue
+                return os.path.abspath(cand)
+            except Exception:
+                pass
+        return None
     except Exception:
         return None
 
@@ -8855,12 +8947,15 @@ def _elf_self_heal():
     - Always refreshes our own Loopayeh.PKGViewer.elf ProgID (description,
       icon, and the lightweight --elf-prompt open command). That key belongs
       to PKG Viewer, so updating it is safe even while PayloadSync is active.
-    - If PayloadSync is installed: never claims .elf; if .elf still points at
-      our fallback ProgID (or is unset), hands it back to PayloadSync so a
-      double-click opens PayloadSync directly and this prompt never returns.
-    - If PayloadSync is not installed: claims .elf only when it has no handler
-      (e.g. PayloadSync was just uninstalled) or already points at our ProgID.
-      A foreign handler is never touched. Installed Windows builds only.
+    - If PayloadSync is installed and healthy: never claims .elf; if .elf
+      still points at our fallback ProgID (or is unset), hands it back to
+      PayloadSync so a double-click opens PayloadSync directly and this
+      prompt never returns. A foreign handler is left alone.
+    - If PayloadSync is missing or unhealthy (including a broken leftover):
+      claims .elf when it has no handler, already points at our ProgID, or
+      still points at the dead Loopayeh.PayloadSync.elf ProgID / its icon
+      (e.g. left behind by an uninstall). A foreign handler is never touched.
+      Installed Windows builds only.
     Returns True when the registry was changed.
     """
     try:
@@ -8891,35 +8986,35 @@ def _elf_self_heal():
         cur = _reg_get_value(ext_key, "").strip()
         cur_icon = _reg_get_value(ext_key + r"\DefaultIcon", "").strip()
         cur_low = cur.lower()
+        ours = (cur_low == _ELF_PROGID.lower())
+        stale_ps = (cur_low == _PAYLOADSYNC_PROGID.lower())
         if _payloadsync_find_exe():
-            if not cur or cur_low == _ELF_PROGID.lower():
+            if not cur or ours:
                 if _elf_give_to_payloadsync():
                     return True
             if changed:
                 _refresh_explorer_icons()
             return bool(changed)
-        if cur_low == _PAYLOADSYNC_PROGID.lower():
-            if changed:
-                _refresh_explorer_icons()
-            return bool(changed)
-        if not cur and _is_payloadsync_icon_value(cur_icon):
-            if changed:
-                _refresh_explorer_icons()
-            return bool(changed)
-        ours = (cur_low == _ELF_PROGID.lower())
-        if cur and not ours:
-            if changed:
-                _refresh_explorer_icons()
-            return bool(changed)  # foreign handler: leave it alone
+        # PayloadSync is missing or only a broken leftover: a dead PayloadSync
+        # ProgID or its icon is stale, so claim .elf for our fallback.
+        if not ours and not stale_ps:
+            if cur:
+                if changed:
+                    _refresh_explorer_icons()
+                return bool(changed)  # foreign handler: leave it alone
+            if _is_payloadsync_icon_value(cur_icon):
+                stale_ps = True
         if not ours:
             _reg_set_value(ext_key, "", _ELF_PROGID)
             changed = True
         changed |= _reg_ensure_value(ext_key + r"\OpenWithProgids",
                                      _ELF_PROGID, "")
-        # Extension-level icon: set only when missing or already ours (also
-        # upgrades an old PKG Viewer icon path); never overwrite a foreign or
-        # PayloadSync icon.
-        if not cur_icon or _is_pkgviewer_elf_icon_value(cur_icon, icon):
+        # Extension-level icon: set when missing, already ours (also upgrades
+        # an old PKG Viewer icon path) or a stale PayloadSync icon while
+        # PayloadSync is gone; never overwrite a foreign icon.
+        if (not cur_icon
+                or _is_pkgviewer_elf_icon_value(cur_icon, icon)
+                or (stale_ps and _is_payloadsync_icon_value(cur_icon))):
             changed |= _reg_ensure_value(ext_key + r"\DefaultIcon", "",
                                          icon_val)
         if changed:
