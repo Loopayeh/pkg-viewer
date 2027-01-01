@@ -12,6 +12,11 @@ SUPPORT_ADDR = "0x839a30D52Ef7D2b53e818b9931efd7FE6F472e50"  # USDT (BEP-20)
 SUPPORT_URL = ("https://link.trustwallet.com/send?coin=20000714&address="
                "0x839a30D52Ef7D2b53e818b9931efd7FE6F472e50"
                "&token_id=0x55d398326f99059fF775485246999027B3197955")
+PKG_SENDER_URL = "https://github.com/Loopayeh/pkg-sender/releases/latest"
+PAYLOADSYNC_URL = "https://github.com/Loopayeh/payloadsync/releases/latest"
+_ELF_PROGID = "Loopayeh.PKGViewer.elf"
+_PAYLOADSYNC_PROGID = "Loopayeh.PayloadSync.elf"
+_PAYLOADSYNC_UNINSTALL_KEY = "{E7A3C1D2-5B6F-4C2A-9D1E-3F7A8B9C0D11}_is1"
 
 
 def _settings_path():
@@ -165,11 +170,12 @@ def _apply_dark_frame(win, caption=None, text=None, border=None):
                 hwnd, 20, _ct.byref(dark), _ct.sizeof(dark)) != 0:
             _ct.windll.dwmapi.DwmSetWindowAttribute(
                 hwnd, 19, _ct.byref(dark), _ct.sizeof(dark))
-        # 33 = DWMWA_WINDOW_CORNER_PREFERENCE, 1 = square corners
+        # 33 = DWMWA_WINDOW_CORNER_PREFERENCE, 2 = rounded corners
+        # (Graphite uses native rounded frames, like PKG Sender)
         try:
-            square = _ct.c_int(1)
+            rounded = _ct.c_int(2)
             _ct.windll.dwmapi.DwmSetWindowAttribute(
-                hwnd, 33, _ct.byref(square), _ct.sizeof(square))
+                hwnd, 33, _ct.byref(rounded), _ct.sizeof(rounded))
         except Exception:
             pass
 
@@ -338,29 +344,35 @@ except ImportError:
     _PILImage = _PILDraw = _PILImageTk = _PILImageColor = None
     _PIL_OK = False
 
-_RBTN_RADIUS = 7
+# Graphite theme (shared with PKG Sender): neutral monochrome surfaces,
+# near-white gradient primary buttons, dark rounded ghost buttons.
+_RBTN_RADIUS = 10
+_RBTN_RADIUS_SMALL = 8
 _RBTN_PAD = {"accent": (16, 9), "ghost": (12, 7), "mini": (10, 4),
              "mini_accent": (10, 4)}
 _RBTN_FACE = {
-    "accent": {"face": "#4f8ef7", "hover": "#6fa8ff", "pressed": "#3b70c9",
-               "fg": "#171717", "stroke": "#6b9df9", "hover_stroke": "#8db6ff",
-               "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5",
-               "disabled_stroke": "#363636"},
-    "ghost": {"face": "#383838", "hover": "#454545", "pressed": "#303030",
-              "fg": "#f1f3f8", "stroke": "#4a4a4a", "hover_stroke": "#5a5a5a",
-              "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5",
-              "disabled_stroke": "#363636"},
-    "mini": {"face": "#383838", "hover": "#454545", "pressed": "#303030",
-             "fg": "#f1f3f8", "stroke": "#4a4a4a", "hover_stroke": "#5a5a5a",
-             "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5",
-             "disabled_stroke": "#363636"},
-    "mini_accent": {"face": "#4f8ef7", "hover": "#6fa8ff", "pressed": "#3b70c9",
-                    "fg": "#171717", "stroke": "#6b9df9",
-                    "hover_stroke": "#8db6ff",
-                    "disabled_face": "#2a2a2a", "disabled_fg": "#8b93a5",
-                    "disabled_stroke": "#363636"},
+    "accent": {"face": "#fafafa", "face2": "#d4d4d8",
+               "hover": "#ffffff", "hover2": "#e4e4e7",
+               "pressed": "#c4c4c9", "fg": "#141416",
+               "stroke": "#e4e4e8", "hover_stroke": "#ffffff",
+               "disabled_face": "#242428", "disabled_fg": "#71717a",
+               "disabled_stroke": "#2c2c30"},
+    "ghost": {"face": "#2b2b2f", "hover": "#37373c", "pressed": "#2e2e33",
+              "fg": "#e4e4e7", "stroke": "#414147", "hover_stroke": "#55555e",
+              "disabled_face": "#212124", "disabled_fg": "#5f5f68",
+              "disabled_stroke": "#2a2a2e"},
+    "mini": {"face": "#2b2b2f", "hover": "#37373c", "pressed": "#2e2e33",
+             "fg": "#e4e4e7", "stroke": "#414147", "hover_stroke": "#55555e",
+             "disabled_face": "#212124", "disabled_fg": "#5f5f68",
+             "disabled_stroke": "#2a2a2e"},
+    "mini_accent": {"face": "#fafafa", "face2": "#d4d4d8",
+                    "hover": "#ffffff", "hover2": "#e4e4e7",
+                    "pressed": "#c4c4c9", "fg": "#141416",
+                    "stroke": "#e4e4e8", "hover_stroke": "#ffffff",
+                    "disabled_face": "#242428", "disabled_fg": "#71717a",
+                    "disabled_stroke": "#2c2c30"},
 }
-_RBTN_DEFAULT_BG = "#171717"
+_RBTN_DEFAULT_BG = "#18181b"
 _RBTN_DEFAULT_FONT = ("Segoe UI", 10)
 
 
@@ -396,7 +408,7 @@ def _rbtn_face_image(w, h, radius, color, stroke=None, color2=None):
 
 
 def _pill_face_image(w, h, radius, color):
-    """Small 3D pill face: soft top light, darker base, inner bevel."""
+    """Flat Graphite pill face: barely-there top light, soft dark base."""
     s = 3
     W, H = w * s, h * s
     img = _PILImage.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -405,8 +417,8 @@ def _pill_face_image(w, h, radius, color):
         [0, 0, W - 1, H - 1], radius=radius * s, fill=255)
 
     c = _PILImageColor.getrgb(color)
-    top = tuple(min(255, int(v + (255 - v) * 0.20)) for v in c)
-    bot = tuple(max(0, int(v * 0.82)) for v in c)
+    top = tuple(min(255, int(v + (255 - v) * 0.06)) for v in c)
+    bot = tuple(max(0, int(v * 0.94)) for v in c)
     grad = _PILImage.new("RGB", (1, H))
     gd = _PILDraw.Draw(grad)
     for y in range(H):
@@ -415,19 +427,10 @@ def _pill_face_image(w, h, radius, color):
                                for i in range(3)))
     img.paste(grad.resize((W, H), _PILImage.BILINEAR), (0, 0), mask)
 
-    # 1px light catch on top, 1px shade at the bottom
-    lines = _PILImage.new("RGBA", (W, H), (0, 0, 0, 0))
-    ld = _PILDraw.Draw(lines)
-    ld.line([radius * s, s, W - radius * s, s],
-            fill=(255, 255, 255, 90), width=s)
-    ld.line([radius * s, H - 2 * s, W - radius * s, H - 2 * s],
-            fill=(0, 0, 0, 85), width=s)
-    img = _PILImage.alpha_composite(img, lines)
-
     edge = _PILImage.new("RGBA", (W, H), (0, 0, 0, 0))
     _PILDraw.Draw(edge).rounded_rectangle(
         [0, 0, W - 1, H - 1], radius=radius * s,
-        outline=(0, 0, 0, 60), width=s)
+        outline=(255, 255, 255, 34), width=s)
     img = _PILImage.alpha_composite(img, edge)
     img.putalpha(mask)
     return img.resize((w, h), _PILImage.LANCZOS)
@@ -444,12 +447,15 @@ class RoundedButton(_tk.Button):
 
     def __init__(self, parent, text="", textvariable=None, style="Accent.TButton",
                  kind=None, command=None, bg=_RBTN_DEFAULT_BG,
-                 font=_RBTN_DEFAULT_FONT, radius=_RBTN_RADIUS,
+                 font=_RBTN_DEFAULT_FONT, radius=None,
                  cursor="hand2", **kw):
         self._kind = kind or _rbtn_kind_of(style)
         self._text = text
         self._var = textvariable
-        self._radius = radius
+        self._radius = (radius if radius is not None else
+                        (_RBTN_RADIUS_SMALL
+                         if self._kind in ("mini", "mini_accent")
+                         else _RBTN_RADIUS))
         self._font = _tkfont.Font(font=font)
         self._padx, self._pady = _RBTN_PAD[self._kind]
         self._pal = _RBTN_FACE[self._kind]
@@ -631,9 +637,9 @@ class PillLabel(_tk.Label):
     Falls back to a plain label only via mkpill(has_pil=False) path.
     """
 
-    def __init__(self, parent, text="", textvariable=None, bg="#2a2a2a",
-                 fg="#171717", font=_RBTN_DEFAULT_FONT, padx=8, pady=3,
-                 radius=8, parent_bg="#202020", **kw):
+    def __init__(self, parent, text="", textvariable=None, bg="#2a2a2e",
+                 fg="#141416", font=_RBTN_DEFAULT_FONT, padx=8, pady=3,
+                 radius=8, parent_bg="#1f1f23", **kw):
         self._text = text
         self._var = textvariable
         self._face = bg
@@ -733,8 +739,8 @@ class PillLabel(_tk.Label):
         return super().cget(key)
 
 
-def mkpill(parent, text="", textvariable=None, bg="#2a2a2a", fg="#171717",
-           font=_RBTN_DEFAULT_FONT, parent_bg="#202020", **kw):
+def mkpill(parent, text="", textvariable=None, bg="#2a2a2e", fg="#141416",
+           font=_RBTN_DEFAULT_FONT, parent_bg="#1f1f23", **kw):
     """Make a rounded pill badge; falls back to tk.Label without PIL."""
     if _TK_OK and _PIL_OK:
         return PillLabel(parent, text=text, textvariable=textvariable, bg=bg,
@@ -7172,9 +7178,9 @@ _CARD_FONT_FILES = {
     ),
 }
 
-_CARD_BG, _CARD_PANEL, _CARD_TILE = "#171717", "#202020", "#262626"
-_CARD_TEXT, _CARD_MUTED, _CARD_LINE = "#f1f3f8", "#8b93a5", "#2b2b2b"
-_CARD_ACCENT = "#4f8ef7"
+_CARD_BG, _CARD_PANEL, _CARD_TILE = "#18181b", "#1f1f23", "#27272b"
+_CARD_TEXT, _CARD_MUTED, _CARD_LINE = "#f4f4f5", "#a1a1aa", "#303035"
+_CARD_ACCENT = "#f4f4f5"
 
 
 def _card_font(kind, px):
@@ -7246,9 +7252,10 @@ def _card_pill_colors(rgb):
     """Deep tinted pill: dark fill, same-hue border, light text."""
     r, g, b = rgb
     if r > 200 and g > 200 and b > 200:
-        # platform badges arrive as white from the app
-        return (30, 41, 59), (59, 130, 246), (241, 243, 248)
-    bg = (14, 16, 22)
+        # platform badges arrive as white from the app: Graphite primary
+        # pill (white face, dark text), same as the PS5 badge in PKG Sender
+        return (244, 244, 245), (255, 255, 255), (24, 24, 27)
+    bg = (18, 18, 20)
     r, g, b = rgb
     fill = (int(bg[0] + (r - bg[0]) * 0.28),
             int(bg[1] + (g - bg[1]) * 0.28),
@@ -7363,7 +7370,7 @@ def build_spec_card(title, badges, badge_colors, rows, cover=None,
         bg = Image.alpha_composite(bg, fall)
         bg = bg.convert("RGB")
 
-        card = Image.new("RGB", (W, H), _card_rgb("#0e1015"))
+        card = Image.new("RGB", (W, H), _card_rgb(_CARD_BG))
         mask = Image.new("L", (W, H), 0)
         ImageDraw.Draw(mask).rounded_rectangle(
             (card_x, card_y, card_x + CARD_W - 1, card_y + card_h - 1),
@@ -7376,17 +7383,17 @@ def build_spec_card(title, badges, badge_colors, rows, cover=None,
             radius=28, outline=(255, 255, 255, 44), width=1)
         card = Image.alpha_composite(card, ov)
         draw = ImageDraw.Draw(card)
-        divider_col = _card_rgb("#3a3d45")
-        footer_col = _card_rgb("#2f323a")
+        divider_col = _card_rgb("#3f3f46")
+        footer_col = _card_rgb("#3f3f46")
     else:
-        card = Image.new("RGB", (W, H), _card_rgb("#121318"))
+        card = Image.new("RGB", (W, H), _card_rgb(_CARD_BG))
         draw = ImageDraw.Draw(card)
         draw.rounded_rectangle((card_x, card_y, card_x + CARD_W - 1,
                                 card_y + card_h - 1), radius=28,
-                               fill=_card_rgb("#1b1d24"),
-                               outline=_card_rgb("#2d313e"), width=1)
-        divider_col = _card_rgb("#2b2e38")
-        footer_col = _card_rgb("#262932")
+                               fill=_card_rgb(_CARD_PANEL),
+                               outline=_card_rgb("#34343a"), width=1)
+        divider_col = _card_rgb("#34343a")
+        footer_col = _card_rgb("#2a2a2e")
 
     card = card.convert("RGBA")
     draw = ImageDraw.Draw(card)
@@ -7396,7 +7403,7 @@ def build_spec_card(title, badges, badge_colors, rows, cover=None,
     tile = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(tile).rounded_rectangle(
         (fx, fy, fx + COVER - 1, fy + COVER - 1), radius=20,
-        fill=(24, 26, 34, 150) if glass else
+        fill=(20, 20, 22, 160) if glass else
         _card_rgb(_CARD_TILE) + (255,))
     card = Image.alpha_composite(card, tile)
     draw = ImageDraw.Draw(card)
@@ -7434,7 +7441,7 @@ def build_spec_card(title, badges, badge_colors, rows, cover=None,
         if _plat:
             draw.text((fx + COVER // 2, fy + COVER // 2 - 10), _plat,
                       font=_card_font("bold", 62),
-                      fill=_card_rgb("#343434"), anchor="mm")
+                      fill=_card_rgb("#3a3a40"), anchor="mm")
         draw.text((fx + COVER // 2, fy + COVER // 2 + 44), "NO COVER",
                   font=f_key, fill=_card_rgb(_CARD_MUTED), anchor="mm")
 
@@ -7566,7 +7573,7 @@ def build_square_card(title, cover=None, backdrop=None, platform="",
                            small.resize((S, S), Image.BICUBIC))
 
     # the picture sits inside a rounded frame on a dark canvas
-    card = Image.new("RGB", (S, S), _card_rgb("#0e1015"))
+    card = Image.new("RGB", (S, S), _card_rgb(_CARD_BG))
     frame = Image.new("L", (S, S), 0)
     ImageDraw.Draw(frame).rounded_rectangle(
         (OUT, OUT, S - OUT - 1, S - OUT - 1), radius=32, fill=255)
@@ -7611,7 +7618,7 @@ def build_square_card(title, cover=None, backdrop=None, platform="",
                         _card_rgb(_CARD_TILE))
         ImageDraw.Draw(art).text(
             (cover_box // 2, cover_box // 2), platform or "NO COVER",
-            font=_card_font("bold", 60), fill=_card_rgb("#3a3a42"),
+            font=_card_font("bold", 60), fill=_card_rgb("#3f3f46"),
             anchor="mm")
     ax = (S - art.width) // 2
 
@@ -7662,7 +7669,7 @@ def build_square_card(title, cover=None, backdrop=None, platform="",
         dock = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         dd = ImageDraw.Draw(dock)
         dd.rounded_rectangle((M, dock_top, S - M - 1, dock_bottom),
-                             radius=18, fill=(12, 14, 20, 170),
+                             radius=18, fill=(20, 20, 22, 180),
                              outline=(255, 255, 255, 28), width=1)
         card = Image.alpha_composite(card, dock)
         draw = ImageDraw.Draw(card)
@@ -7675,7 +7682,7 @@ def build_square_card(title, cover=None, backdrop=None, platform="",
             if i:
                 dx = int(M + col_w * i)
                 draw.line((dx, dock_top + 16, dx, dock_bottom - 16),
-                          fill=_card_rgb("#2c3038"), width=1)
+                          fill=_card_rgb("#3f3f46"), width=1)
             draw.text((cx, dock_top + 16), lab, font=f_key,
                       fill=_card_rgb(_CARD_MUTED), anchor="ma")
             draw.text((cx, dock_top + 40),
@@ -7687,16 +7694,17 @@ def build_square_card(title, cover=None, backdrop=None, platform="",
     # ---- badges, bottom like the app's action row ----------------------
     pills = []
     if platform:
-        pills.append((platform, "#1e293b", "#3b82f6", "#f1f3f8"))
+        # primary pill: Graphite near-white face, dark text (like PS5 badge)
+        pills.append((platform, "#f4f4f5", "#ffffff", "#18181b"))
     if region:
-        pills.append((region, "#232634", "#4b5563", "#d1d5db"))
+        pills.append((region, "#2d2d32", "#52525b", "#e4e4e7"))
     if size:
-        pills.append((size, "#1f242d", "#374151", "#9ca3af"))
+        pills.append((size, "#232326", "#3f3f46", "#a1a1aa"))
     if kind:
         pills.append((kind, "#0f2e26", "#10b981", "#6ee7b7"))
     if pkg:
         if str(pkg).upper() == "FPKG":
-            pills.append((pkg, "#10233b", "#3b82f6", "#93c5fd"))
+            pills.append((pkg, "#351a20", "#f43f5e", "#fda4af"))
         else:
             pills.append((pkg, "#132a3e", "#4f8ef7", "#93c5fd"))
 
@@ -7723,7 +7731,7 @@ def build_square_card(title, cover=None, backdrop=None, platform="",
             bx += bw + gap
 
     # ---- footer --------------------------------------------------------
-    draw.line((280, 978, S - 280, 978), fill=_card_rgb("#2f323a"), width=1)
+    draw.line((280, 978, S - 280, 978), fill=_card_rgb("#3f3f46"), width=1)
     draw.text((S // 2, 1006),
               "PKG Viewer  \u00b7  github.com/Loopayeh/pkg-viewer",
               font=_card_font("regular", 14), fill=_card_rgb(_CARD_MUTED),
@@ -7753,14 +7761,34 @@ def print_info(path):
 
 
 # ---------------- GUI ----------------
-BG, CARD, CARD2, ACCENT = "#171717", "#202020", "#2a2a2a", "#4f8ef7"
-BORDER, ACCENT_HI = "#333333", "#6fa8ff"
-TEXT, MUTED = "#f1f3f8", "#8b93a5"
+# Graphite theme (mirrors PKG Sender's App.axaml):
+# window #18181b, panels #1f1f23, inputs #131316, near-white accent,
+# primary gradient #fafafa -> #d4d4d8, ghost #2b2b2f, muted #a1a1aa.
+BG, CARD, CARD2, ACCENT = "#18181b", "#1f1f23", "#27272b", "#f4f4f5"
+BORDER, ACCENT_HI = "#303035", "#ffffff"
+TEXT, MUTED = "#f4f4f5", "#a1a1aa"
+DIM, INPUT = "#71717a", "#131316"
+BTN_FG = "#141416"
+SEL_BG, SEL_FG = "#3f3f46", "#ffffff"
+MENU_BG, MENU_FG = "#1f1f23", "#e4e4e7"
+MENU_ACTIVE_BG, MENU_ACTIVE_FG = "#2f2f35", "#ffffff"
+GHOST_BG, GHOST_HOVER = "#2b2b2f", "#37373c"
 FONT = ("Segoe UI", 10)
 FONT_BIG = ("Segoe UI", 18, "bold")
 FONT_MID = ("Segoe UI", 11, "bold")
 FONT_SMALL = ("Segoe UI", 9)
 FONT_BADGE = ("Segoe UI", 9, "bold")
+
+
+def _make_menu(parent, **kw):
+    """Graphite context menu: #1f1f23 face, #2f2f35 selected row."""
+    opts = dict(tearoff=0, bg=MENU_BG, fg=MENU_FG,
+                activebackground=MENU_ACTIVE_BG,
+                activeforeground=MENU_ACTIVE_FG,
+                disabledforeground=DIM, bd=0, relief="flat",
+                activeborderwidth=0, font=FONT)
+    opts.update(kw)
+    return _tk.Menu(parent, **opts)
 
 
 if _TK_OK:
@@ -7801,11 +7829,12 @@ if _TK_OK:
                 value=(self._custom_text if pid == "custom"
                        else (preset_pattern(pid) or "")))
             self._pat_entry = _tk.Entry(
-                self._pattern_row, textvariable=self._pat_var, bg=CARD,
-                fg=TEXT, insertbackground=TEXT, disabledbackground=CARD,
+                self._pattern_row, textvariable=self._pat_var, bg=INPUT,
+                fg=TEXT, insertbackground=TEXT, disabledbackground=INPUT,
                 disabledforeground=MUTED, relief="flat",
                 highlightthickness=1, highlightbackground=BORDER,
-                highlightcolor=ACCENT, font=FONT_SMALL)
+                highlightcolor=ACCENT, selectbackground=SEL_BG,
+                selectforeground=SEL_FG, font=FONT_SMALL)
             self._pat_entry.pack(side="left", fill="x", expand=True,
                                  padx=(8, 0))
 
@@ -7820,7 +7849,7 @@ if _TK_OK:
                 chip.pack(side="left", padx=(5, 0))
                 chip.bind("<Button-1>",
                           lambda _e, t=tok: self._insert_token(t))
-                chip.bind("<Enter>", lambda _e, c=chip: c.config(bg=CARD))
+                chip.bind("<Enter>", lambda _e, c=chip: c.config(bg="#34343a"))
                 chip.bind("<Leave>", lambda _e, c=chip: c.config(bg=CARD2))
 
             self._hint_var = _tk.StringVar(value="")
@@ -8191,6 +8220,53 @@ def _reg_del_default(path):
         pass
 
 
+def _reg_get_value(path, name=""):
+    """Read one HKCU string value; empty string when missing/unreadable."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            value, _kind = winreg.QueryValueEx(k, name)
+        return str(value or "")
+    except Exception:
+        return ""
+
+
+def _reg_set_value(path, name, value):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
+        winreg.SetValueEx(k, name, 0, winreg.REG_SZ, str(value))
+
+
+def _reg_del_value(path, name=""):
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0,
+                            winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, name)
+        return True
+    except Exception:
+        return False
+
+
+def _reg_value_exists(path, name=""):
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            winreg.QueryValueEx(k, name)
+        return True
+    except Exception:
+        return False
+
+
+def _reg_ensure_value(path, name, value):
+    """Write a HKCU string value only when missing/different; True if changed."""
+    if (_reg_value_exists(path, name)
+            and _reg_get_value(path, name) == str(value)):
+        return False
+    _reg_set_value(path, name, str(value))
+    return True
+
+
 def _icon_path_matches(value, icon_path):
     """True when a DefaultIcon value still points at our own .ico file."""
     raw = str(value or "").strip()
@@ -8255,6 +8331,827 @@ def _apply_file_icons(selected, icon_dir):
             errors.append("%s: %s" % (name.upper(), exc))
     _refresh_explorer_icons()
     return errors
+
+
+# ---------------- PKG Viewer -> PKG Sender handoff (client side) ----------------
+def _handoff_dir():
+    r"""Shared folder PKG Sender watches: %LOCALAPPDATA%\Loopayeh\Handoff\pkg-sender."""
+    try:
+        if not sys.platform.startswith("win"):
+            return None
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(
+            os.path.expanduser("~"), "AppData", "Local")
+        if not base:
+            return None
+        return os.path.join(base, "Loopayeh", "Handoff", "pkg-sender")
+    except Exception:
+        return None
+
+
+def _pkg_sender_ipc_reply(path, timeout=1.2):
+    """Ask a running PKG Sender to enqueue *path* over its local IPC.
+
+    Returns the parsed reply dict when a PKG Sender listener answered (its
+    "ok" may still be false, e.g. the file is already in the queue), or None
+    when no listener answered / ipc.json is missing or stale. Never raises
+    and never deletes anything.
+    """
+    try:
+        if not path:
+            return None
+        p = os.path.abspath(os.fspath(path))
+        hd = _handoff_dir()
+        if not hd:
+            return None
+        ipc_path = os.path.join(hd, "ipc.json")
+        if not os.path.isfile(ipc_path):
+            return None
+        with open(ipc_path, "r", encoding="utf-8-sig") as f:
+            info = json.load(f)
+        if not isinstance(info, dict):
+            return None
+        try:
+            port = int(info.get("port"))
+        except Exception:
+            return None
+        token = str(info.get("token") or "").strip()
+        if not token or not (0 < port < 65536):
+            return None
+        req = json.dumps({"token": token, "cmd": "enqueue", "paths": [p]},
+                         separators=(",", ":")) + "\n"
+        import socket
+        to = float(timeout)
+        with socket.create_connection(("127.0.0.1", port), timeout=to) as sock:
+            sock.settimeout(to)
+            sock.sendall(req.encode("utf-8"))
+            buf = b""
+            while b"\n" not in buf and len(buf) < 65536:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+            line = buf.split(b"\n", 1)[0].strip()
+            if not line:
+                return None
+            reply = json.loads(line.decode("utf-8-sig"))
+            return reply if isinstance(reply, dict) else None
+    except Exception:
+        return None
+
+
+def _pkg_sender_ipc_enqueue(path, timeout=1.2):
+    """True only when a running PKG Sender accepted *path* into its queue."""
+    reply = _pkg_sender_ipc_reply(path, timeout)
+    return bool(reply and reply.get("ok") is True)
+
+
+def _pkg_sender_reply_error(reply):
+    """Short human message from a PKG Sender reply that had ok=false."""
+    try:
+        items = reply.get("items") if isinstance(reply, dict) else None
+        if isinstance(items, list) and items:
+            for it in items:
+                if isinstance(it, dict) and not it.get("ok", True):
+                    err = str(it.get("error") or "").strip()
+                    if err:
+                        return err
+        err = str((reply or {}).get("error") or "").strip()
+        if err:
+            return err
+    except Exception:
+        pass
+    return "request rejected"
+
+
+def _pkg_sender_write_pending(path, handoff_dir=None):
+    """Atomically add an enqueue job to PKG Sender's inbox folder.
+
+    Writes <name>.tmp in the inbox, flushes it, then os.replace()s it to
+    <unix_ms>-<rand>.json so PKG Sender never sees a partial file. Returns
+    the written job file path, or None on failure.
+    """
+    tmp = None
+    try:
+        if not path:
+            return None
+        p = os.path.abspath(os.fspath(path))
+        hd = handoff_dir or _handoff_dir()
+        if not hd:
+            return None
+        inbox = os.path.join(hd, "inbox")
+        os.makedirs(inbox, exist_ok=True)
+        import time
+        created = time.time()
+        ms = int(created * 1000)
+        final = None
+        for _ in range(8):
+            cand = os.path.join(inbox, "%d-%s.json"
+                                % (ms, os.urandom(4).hex()))
+            if not os.path.exists(cand):
+                final = cand
+                break
+        if final is None:
+            final = os.path.join(inbox, "%d-%s.json"
+                                 % (ms, os.urandom(8).hex()))
+        tmp = final + ".tmp"
+        job = {"v": 1, "action": "enqueue", "source": "pkg-viewer",
+               "path": p, "created": created}
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(job, f, ensure_ascii=False)
+            try:
+                f.flush()
+                os.fsync(f.fileno())
+            except Exception:
+                pass
+        os.replace(tmp, final)
+        tmp = None
+        return final
+    except Exception:
+        try:
+            if tmp and os.path.isfile(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+        return None
+
+
+def _uninstall_entries():
+    """HKCU uninstall entries as dicts. Windows-only, read-only, never raises."""
+    out = []
+    if not sys.platform.startswith("win"):
+        return out
+    try:
+        import winreg
+    except Exception:
+        return out
+    base = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+    flags_list = [winreg.KEY_READ]
+    for attr in ("KEY_WOW64_64KEY", "KEY_WOW64_32KEY"):
+        try:
+            fl = getattr(winreg, attr, 0)
+            if fl:
+                flags_list.append(winreg.KEY_READ | fl)
+        except Exception:
+            pass
+    seen = set()
+    for flags in flags_list:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base, 0,
+                                flags) as root:
+                idx = 0
+                while True:
+                    try:
+                        sub = winreg.EnumKey(root, idx)
+                        idx += 1
+                    except OSError:
+                        break
+                    if not sub or sub in seen:
+                        continue
+                    seen.add(sub)
+                    try:
+                        with winreg.OpenKey(
+                                winreg.HKEY_CURRENT_USER,
+                                base + "\\" + sub, 0, flags) as k:
+                            def _q(name):
+                                try:
+                                    v, _t = winreg.QueryValueEx(k, name)
+                                    return str(v or "")
+                                except Exception:
+                                    return ""
+                            out.append({
+                                "key": sub,
+                                "display_name": _q("DisplayName").strip(),
+                                "install_location":
+                                    _q("InstallLocation").strip(),
+                                "display_icon": _q("DisplayIcon").strip(),
+                            })
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+    return out
+
+
+def _uninstall_exe_candidates(display_names=(), fixed_keys=(), exe_name=""):
+    """Candidate exe paths from matching HKCU uninstall entries."""
+    cands = []
+    try:
+        entries = _uninstall_entries()
+    except Exception:
+        entries = []
+    wanted = {str(n).strip().lower() for n in display_names
+              if str(n).strip()}
+    fixed = {str(n).strip().lower() for n in fixed_keys if str(n).strip()}
+    for ent in entries:
+        if not isinstance(ent, dict):
+            continue
+        dn = str(ent.get("display_name") or "").strip().lower()
+        ky = str(ent.get("key") or "").strip().lower()
+        if dn not in wanted and ky not in fixed:
+            continue
+        loc = str(ent.get("install_location") or "").strip().strip('"')
+        if loc and exe_name:
+            if loc.lower().endswith(".exe"):
+                cands.append(loc)
+            else:
+                cands.append(os.path.join(loc, exe_name))
+        di = str(ent.get("display_icon") or "").strip().strip('"')
+        if di and exe_name:
+            di = di.split(",", 1)[0].strip().strip('"')
+            if di.lower().endswith(exe_name.lower()):
+                cands.append(di)
+    return cands
+
+
+def _reg_hint_exe_candidates(key_path, value_names, exe_name):
+    """Exe paths from optional path values under an HKCU app key."""
+    out = []
+    if not sys.platform.startswith("win"):
+        return out
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as k:
+            for vn in value_names:
+                try:
+                    v, _t = winreg.QueryValueEx(k, vn)
+                except Exception:
+                    continue
+                v = str(v or "").strip().strip('"')
+                if not v:
+                    continue
+                if v.lower().endswith(".exe"):
+                    out.append(v)
+                elif exe_name:
+                    out.append(os.path.join(v, exe_name))
+    except Exception:
+        pass
+    return out
+
+
+def _first_existing_file(cands):
+    for c in cands:
+        try:
+            if c and os.path.isfile(c):
+                return os.path.abspath(c)
+        except Exception:
+            pass
+    return None
+
+
+def _pkg_sender_find_exe():
+    """Return PkgSender.exe when PKG Sender is installed, else None."""
+    try:
+        if not sys.platform.startswith("win"):
+            return None
+        cands = []
+        la = os.environ.get("LOCALAPPDATA") or ""
+        if la:
+            cands.append(os.path.join(la, "Programs", "PKG Sender",
+                                      "PkgSender.exe"))
+        hints = ("InstallLocation", "InstallPath", "ExePath", "Path")
+        cands += _reg_hint_exe_candidates(r"Software\Loopayeh\PKGSender",
+                                          hints, "PkgSender.exe")
+        cands += _reg_hint_exe_candidates(
+            r"Software\Loopayeh\PKGSender\Capabilities", hints,
+            "PkgSender.exe")
+        cands += _uninstall_exe_candidates(
+            ("PKG Sender",), ("PKG Sender_is1",), "PkgSender.exe")
+        try:
+            import shutil
+            w = shutil.which("PkgSender.exe")
+            if w:
+                cands.append(w)
+        except Exception:
+            pass
+        return _first_existing_file(cands)
+    except Exception:
+        return None
+
+
+def _pkg_sender_launch(exe_path):
+    """Start PKG Sender detached so it can drain its inbox. Never raises."""
+    try:
+        if not sys.platform.startswith("win"):
+            return False
+        if not exe_path or not os.path.isfile(exe_path):
+            return False
+        import subprocess
+        exe = os.path.abspath(exe_path)
+        flags = 0
+        for _n in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP"):
+            flags |= int(getattr(subprocess, _n, 0) or 0)
+        kw = {"close_fds": True}
+        if flags:
+            kw["creationflags"] = flags
+        subprocess.Popen([exe], cwd=os.path.dirname(exe) or None, **kw)
+        return True
+    except Exception:
+        return False
+
+
+def _send_to_pkg_sender(path):
+    """Queue *path* (a .pkg) into PKG Sender and start it if needed.
+
+    Returns (state, message):
+      "ipc"           delivered to a running PKG Sender
+      "launched"      written to the inbox and PKG Sender was started
+      "pending"       written to the inbox; PKG Sender is not installed
+      "launch_failed" written to the inbox; installed exe could not start
+      "invalid"       missing file or unsupported extension
+      "error"         the inbox job could not be written
+    """
+    try:
+        if not path:
+            return ("invalid", "Open a .pkg file first")
+        try:
+            p = os.path.abspath(os.fspath(path))
+        except Exception:
+            return ("invalid", "Open a .pkg file first")
+        if not os.path.isfile(p):
+            return ("invalid", "File not found")
+        if os.path.splitext(p)[1].lower() != ".pkg":
+            return ("invalid", "Only .pkg files can be sent to PKG Sender")
+        name = os.path.basename(p)
+        reply = _pkg_sender_ipc_reply(p)
+        if reply is not None:
+            if reply.get("ok") is True:
+                return ("ipc", "Sent to PKG Sender queue: %s" % name)
+            # A running PKG Sender answered and refused it (already queued,
+            # unreadable package, ...): do NOT write an inbox job or launch a
+            # second window just because the reply was ok=false.
+            return ("rejected", "PKG Sender: %s" %
+                    _pkg_sender_reply_error(reply))
+        if not _pkg_sender_write_pending(p):
+            return ("error", "Could not queue %s for PKG Sender" % name)
+        exe = _pkg_sender_find_exe()
+        if exe:
+            if _pkg_sender_launch(exe):
+                return ("launched",
+                        "PKG Sender is starting \u2014 %s is queued" % name)
+            return ("launch_failed",
+                    "PKG Sender could not be started \u2014 %s is queued"
+                    % name)
+        return ("pending",
+                "PKG Sender is not installed \u2014 %s is queued" % name)
+    except Exception as exc:
+        return ("error", "Could not send to PKG Sender: %s" % exc)
+
+
+# ---------------- .elf payload integration (PayloadSync fallback) ----------------
+def _is_elf_path(path):
+    """True when *path* names an .elf file (not a directory)."""
+    try:
+        s = os.fspath(path)
+        if not s:
+            return False
+        return (os.path.splitext(s)[1].lower() == ".elf"
+                and not os.path.isdir(s))
+    except Exception:
+        return False
+
+
+def _payloadsync_icon_path():
+    try:
+        if not sys.platform.startswith("win"):
+            return ""
+        la = os.environ.get("LOCALAPPDATA") or ""
+        if not la:
+            return ""
+        return os.path.join(la, "Loopayeh", "PayloadSync", "icons", "elf.ico")
+    except Exception:
+        return ""
+
+
+def _is_payloadsync_icon_value(value):
+    """True when a DefaultIcon value points at PayloadSync's own elf.ico."""
+    try:
+        raw = str(value or "").strip()
+        if not raw:
+            return False
+        ps = _payloadsync_icon_path()
+        if not ps:
+            return False
+        if _icon_path_matches(raw, ps):
+            return True
+        p = raw.split(",", 1)[0].strip().strip('"').lower()
+        return p.endswith("\\loopayeh\\payloadsync\\icons\\elf.ico") or \
+            p.endswith("/loopayeh/payloadsync/icons/elf.ico")
+    except Exception:
+        return False
+
+
+def _is_pkgviewer_elf_icon_value(value, icon_path=None):
+    """True when a DefaultIcon value points at our own (or old PKG Viewer) elf.ico."""
+    try:
+        raw = str(value or "").strip()
+        if not raw or _is_payloadsync_icon_value(raw):
+            return False
+        if icon_path and _icon_path_matches(raw, icon_path):
+            return True
+        p = raw.split(",", 1)[0].strip().strip('"').lower()
+        return (os.path.basename(p) == "elf.ico"
+                and "pkgviewer" in p.replace(" ", ""))
+    except Exception:
+        return False
+
+
+def _payloadsync_find_exe():
+    """Return PayloadSync.exe when PayloadSync is installed, else None."""
+    try:
+        if not sys.platform.startswith("win"):
+            return None
+        cands = []
+        la = os.environ.get("LOCALAPPDATA") or ""
+        if la:
+            cands.append(os.path.join(la, "Programs", "PayloadSync",
+                                      "PayloadSync.exe"))
+        hints = ("InstallLocation", "InstallPath", "ExePath", "Path")
+        cands += _reg_hint_exe_candidates(r"Software\Loopayeh\PayloadSync",
+                                          hints, "PayloadSync.exe")
+        cands += _reg_hint_exe_candidates(
+            r"Software\Loopayeh\PayloadSync\Capabilities", hints,
+            "PayloadSync.exe")
+        cands += _uninstall_exe_candidates(
+            ("PayloadSync",), (_PAYLOADSYNC_UNINSTALL_KEY,), "PayloadSync.exe")
+        try:
+            import shutil
+            w = shutil.which("PayloadSync.exe")
+            if w:
+                cands.append(w)
+        except Exception:
+            pass
+        return _first_existing_file(cands)
+    except Exception:
+        return None
+
+
+def _payloadsync_open(path, exe_path=None):
+    """Launch PayloadSync with *path*, like double-clicking the .elf file."""
+    try:
+        if not sys.platform.startswith("win"):
+            return False
+        if not path or not os.path.isfile(path):
+            return False
+        exe = exe_path or _payloadsync_find_exe()
+        if not exe or not os.path.isfile(exe):
+            return False
+        import subprocess
+        exe = os.path.abspath(exe)
+        flags = 0
+        for _n in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP"):
+            flags |= int(getattr(subprocess, _n, 0) or 0)
+        kw = {"close_fds": True}
+        if flags:
+            kw["creationflags"] = flags
+        subprocess.Popen([exe, os.path.abspath(path)],
+                         cwd=os.path.dirname(exe) or None, **kw)
+        return True
+    except Exception:
+        return False
+
+
+def _elf_give_to_payloadsync():
+    """Hand .elf ownership back to PayloadSync when it is installed.
+
+    Only touches .elf while it is our own fallback ProgID (or unset) and only
+    when PayloadSync's ProgID + open command are present. A foreign handler is
+    never touched. Returns True when PayloadSync now owns (or already owned)
+    the .elf handler.
+    """
+    try:
+        if not sys.platform.startswith("win"):
+            return False
+        if not _payloadsync_find_exe():
+            return False
+        ext_key = r"Software\Classes\.elf"
+        ps_prog_key = r"Software\Classes\%s" % _PAYLOADSYNC_PROGID
+        ps_cmd = _reg_get_value(ps_prog_key + r"\shell\open\command", "").strip()
+        if not ps_cmd:
+            return False
+        cur = _reg_get_value(ext_key, "").strip().lower()
+        already = (cur == _PAYLOADSYNC_PROGID.lower())
+        changed = False
+        if not already:
+            if cur and cur != _ELF_PROGID.lower():
+                return False  # foreign handler: never touch
+            _reg_set_value(ext_key, "", _PAYLOADSYNC_PROGID)
+            changed = True
+        ps_icon = _payloadsync_icon_path()
+        if ps_icon and os.path.isfile(ps_icon):
+            changed |= _reg_ensure_value(ext_key + r"\DefaultIcon", "",
+                                         ps_icon + ",0")
+        changed |= _reg_ensure_value(ext_key + r"\OpenWithProgids",
+                                     _PAYLOADSYNC_PROGID, "")
+        if changed:
+            _refresh_explorer_icons()
+        return True
+    except Exception:
+        return False
+
+
+def _elf_self_heal():
+    r"""Keep the fallback .elf registration fresh; never fight PayloadSync.
+
+    - Always refreshes our own Loopayeh.PKGViewer.elf ProgID (description,
+      icon, and the lightweight --elf-prompt open command). That key belongs
+      to PKG Viewer, so updating it is safe even while PayloadSync is active.
+    - If PayloadSync is installed: never claims .elf; if .elf still points at
+      our fallback ProgID (or is unset), hands it back to PayloadSync so a
+      double-click opens PayloadSync directly and this prompt never returns.
+    - If PayloadSync is not installed: claims .elf only when it has no handler
+      (e.g. PayloadSync was just uninstalled) or already points at our ProgID.
+      A foreign handler is never touched. Installed Windows builds only.
+    Returns True when the registry was changed.
+    """
+    try:
+        if not sys.platform.startswith("win"):
+            return False
+        if not getattr(sys, "frozen", False):
+            return False
+        icon_dir = _file_icon_dir()
+        if not icon_dir:
+            return False
+        icon = os.path.join(icon_dir, "elf.ico")
+        if not os.path.isfile(icon):
+            return False
+        exe = os.path.abspath(sys.executable or "")
+        if not exe or not os.path.isfile(exe):
+            return False
+        ext_key = r"Software\Classes\.elf"
+        prog_key = r"Software\Classes\%s" % _ELF_PROGID
+        icon_val = icon + ",0"
+        cmd = '"%s" --elf-prompt "%%1"' % exe
+        changed = False
+        changed |= _reg_ensure_value(prog_key, "",
+                                     "PS5 ELF Payload (PayloadSync)")
+        changed |= _reg_ensure_value(prog_key + r"\DefaultIcon", "",
+                                     icon_val)
+        changed |= _reg_ensure_value(prog_key + r"\shell\open\command", "",
+                                     cmd)
+        cur = _reg_get_value(ext_key, "").strip()
+        cur_icon = _reg_get_value(ext_key + r"\DefaultIcon", "").strip()
+        cur_low = cur.lower()
+        if _payloadsync_find_exe():
+            if not cur or cur_low == _ELF_PROGID.lower():
+                if _elf_give_to_payloadsync():
+                    return True
+            if changed:
+                _refresh_explorer_icons()
+            return bool(changed)
+        if cur_low == _PAYLOADSYNC_PROGID.lower():
+            if changed:
+                _refresh_explorer_icons()
+            return bool(changed)
+        if not cur and _is_payloadsync_icon_value(cur_icon):
+            if changed:
+                _refresh_explorer_icons()
+            return bool(changed)
+        ours = (cur_low == _ELF_PROGID.lower())
+        if cur and not ours:
+            if changed:
+                _refresh_explorer_icons()
+            return bool(changed)  # foreign handler: leave it alone
+        if not ours:
+            _reg_set_value(ext_key, "", _ELF_PROGID)
+            changed = True
+        changed |= _reg_ensure_value(ext_key + r"\OpenWithProgids",
+                                     _ELF_PROGID, "")
+        # Extension-level icon: set only when missing or already ours (also
+        # upgrades an old PKG Viewer icon path); never overwrite a foreign or
+        # PayloadSync icon.
+        if not cur_icon or _is_pkgviewer_elf_icon_value(cur_icon, icon):
+            changed |= _reg_ensure_value(ext_key + r"\DefaultIcon", "",
+                                         icon_val)
+        if changed:
+            _refresh_explorer_icons()
+        return bool(changed)
+    except Exception:
+        return False
+
+
+def _open_url(url):
+    """Open *url* in the default browser; False on failure (never raises)."""
+    try:
+        import webbrowser
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
+_ELF_PROMPT_TITLE = "PS5 ELF payload"
+_ELF_PROMPT_MUTEX = "Local\\Loopayeh.PKGViewer.ElfPrompt"
+
+
+def _elf_prompt_icon_path():
+    try:
+        base = getattr(sys, "_MEIPASS", None)
+        if not base:
+            base = (os.path.dirname(sys.executable)
+                    if getattr(sys, "frozen", False)
+                    else os.path.dirname(os.path.abspath(__file__)))
+        return os.path.join(base, "assets", "logo.ico")
+    except Exception:
+        return ""
+
+
+def _elf_prompt_acquire_single():
+    """Per-session single-instance mutex for the standalone ELF prompt.
+
+    Returns (handle, already_running). When another prompt is already open it
+    is restored/focused. On non-Windows returns (None, False).
+    """
+    if not sys.platform.startswith("win"):
+        return (None, False)
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int,
+                                     ctypes.c_wchar_p]
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle.restype = ctypes.c_int
+        handle = k32.CreateMutexW(None, 0, _ELF_PROMPT_MUTEX)
+        err = ctypes.get_last_error()
+        if not handle:
+            return (None, False)
+        if err == 183:  # ERROR_ALREADY_EXISTS
+            try:
+                u32 = ctypes.WinDLL("user32", use_last_error=True)
+                u32.FindWindowW.argtypes = [ctypes.c_wchar_p,
+                                            ctypes.c_wchar_p]
+                u32.FindWindowW.restype = ctypes.c_void_p
+                hwnd = u32.FindWindowW(None, _ELF_PROMPT_TITLE)
+                if hwnd:
+                    u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    u32.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+            try:
+                k32.CloseHandle(handle)
+            except Exception:
+                pass
+            return (None, True)
+        return (handle, False)
+    except Exception:
+        return (None, False)
+
+
+def _elf_prompt_release_single(handle):
+    if not handle or not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle.restype = ctypes.c_int
+        k32.CloseHandle(handle)
+    except Exception:
+        pass
+
+
+def run_elf_prompt_mode(path):
+    """Standalone lightweight handler for a double-clicked .elf file.
+
+    Does NOT create the main PKG Viewer window. When PayloadSync is installed
+    it hands .elf ownership back to PayloadSync and opens the file with it, so
+    the prompt never appears again. Otherwise it shows one small Graphite
+    dialog offering to download PayloadSync, then exits completely. A session
+    mutex keeps repeated double-clicks from stacking duplicate dialogs.
+    Returns a process exit code.
+    """
+    try:
+        if not path or not os.path.exists(path):
+            return 1
+        try:
+            _elf_self_heal()
+        except Exception:
+            pass
+        exe = _payloadsync_find_exe()
+        if exe:
+            try:
+                _elf_give_to_payloadsync()
+            except Exception:
+                pass
+            if _payloadsync_open(path, exe):
+                return 0
+        mutex, already = _elf_prompt_acquire_single()
+        if already:
+            return 0
+        try:
+            if not _TK_OK or not _PIL_OK:
+                return 1
+            import tkinter as tk
+            _name = os.path.basename(os.fspath(path)) or "This file"
+            root = tk.Tk()
+            root.withdraw()
+            dlg = tk.Toplevel(root)
+            dlg.withdraw()
+            dlg.title(_ELF_PROMPT_TITLE)
+            dlg.configure(bg=CARD)
+            try:
+                dlg.resizable(False, False)
+            except Exception:
+                pass
+            try:
+                dlg.attributes("-alpha", 0.0)
+            except Exception:
+                pass
+            ic = _elf_prompt_icon_path()
+            if ic and os.path.isfile(ic):
+                try:
+                    dlg.iconbitmap(ic)
+                except Exception:
+                    pass
+            closed = {"v": False}
+
+            def _close():
+                if closed["v"]:
+                    return
+                closed["v"] = True
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+
+            wrap = tk.Frame(dlg, bg=CARD, padx=24, pady=18)
+            wrap.pack(fill="both", expand=True)
+            tk.Label(wrap, text=_ELF_PROMPT_TITLE, bg=CARD, fg=TEXT,
+                     font=FONT_MID, anchor="w").pack(fill="x")
+            if exe:
+                _body = ("%s is a PS5 ELF payload.\n"
+                         "PayloadSync is installed but could not be started."
+                         % _name)
+            else:
+                _body = ("%s is a PS5 ELF payload.\n"
+                         "PayloadSync is needed to send and run .elf payloads "
+                         "on your PS4 / PS5 console.\n\n"
+                         "Install PayloadSync once. After that, double-clicking "
+                         "an .elf file opens PayloadSync directly." % _name)
+            tk.Label(wrap, text=_body, bg=CARD, fg=TEXT, font=FONT_SMALL,
+                     anchor="w", justify="left", wraplength=440).pack(
+                         fill="x", pady=(8, 0))
+            note = tk.Label(wrap, text="Opens the PayloadSync download page "
+                                       "in your browser.", bg=CARD, fg=MUTED,
+                            font=FONT_SMALL, anchor="w", justify="left",
+                            wraplength=440)
+            note.pack(fill="x", pady=(6, 0))
+            btns = tk.Frame(wrap, bg=CARD)
+            btns.pack(fill="x", pady=(16, 0))
+
+            def _download():
+                ok = _open_url(PAYLOADSYNC_URL)
+                if ok:
+                    _close()
+                else:
+                    try:
+                        note.config(text="Could not open the browser \u2014 "
+                                         "get PayloadSync from %s"
+                                         % PAYLOADSYNC_URL)
+                    except Exception:
+                        pass
+
+            def _open_with():
+                if _payloadsync_open(path, exe):
+                    try:
+                        _elf_give_to_payloadsync()
+                    except Exception:
+                        pass
+                    _close()
+                else:
+                    try:
+                        note.config(text="Could not start PayloadSync \u2014 "
+                                         "try again or download it from %s"
+                                         % PAYLOADSYNC_URL)
+                    except Exception:
+                        pass
+
+            if exe:
+                mkbtn(btns, text="Open with PayloadSync",
+                      style="Accent.TButton", bg=CARD,
+                      command=_open_with).pack(side="left")
+                mkbtn(btns, text="Download PayloadSync",
+                      style="Ghost.TButton", bg=CARD,
+                      command=_download).pack(side="left", padx=(8, 0))
+                mkbtn(btns, text="Close", style="Ghost.TButton",
+                      bg=CARD, command=_close).pack(side="right")
+            else:
+                mkbtn(btns, text="Download PayloadSync",
+                      style="Accent.TButton", bg=CARD,
+                      command=_download).pack(side="left")
+                mkbtn(btns, text="Close", style="Ghost.TButton",
+                      bg=CARD, command=_close).pack(side="right")
+            try:
+                dlg.protocol("WM_DELETE_WINDOW", _close)
+                dlg.bind("<Escape>", lambda _e: _close())
+            except Exception:
+                pass
+            _dialog_show(dlg, root)
+            root.mainloop()
+            return 0
+        finally:
+            _elf_prompt_release_single(mutex)
+    except Exception:
+        return 1
 
 
 def run_gui(start_path=None):
@@ -8348,56 +9245,71 @@ def run_gui(start_path=None):
                     padding=(10, 4))
     style.configure("SpecKey.TLabel", background=CARD, foreground=MUTED, font=FONT_SMALL)
     style.configure("SpecVal.TLabel", background=CARD, foreground=TEXT, font=FONT_MID)
-    style.configure("Accent.TButton", background=ACCENT, foreground="#171717", font=FONT,
+    style.configure("Accent.TButton", background=ACCENT, foreground=BTN_FG, font=FONT,
                     borderwidth=0, padding=(16, 9))
-    style.map("Accent.TButton", background=[("active", ACCENT_HI)])
+    style.map("Accent.TButton",
+              background=[("active", ACCENT_HI), ("disabled", "#242428")],
+              foreground=[("disabled", DIM)])
     style.configure("TNotebook", background=BG, borderwidth=0,
                     tabmargins=(2, 6, 0, 0),
                     lightcolor=BG, darkcolor=BG, bordercolor=BG)
     style.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(14, 7),
                     font=FONT, borderwidth=0, lightcolor=BG, darkcolor=BG,
-                    bordercolor=BG)
-    style.map("TNotebook.Tab", background=[("selected", CARD)],
-              foreground=[("selected", TEXT), ("active", TEXT)],
+                    bordercolor=BG, focuscolor=BG)
+    style.map("TNotebook.Tab", background=[("selected", CARD), ("active", "#1c1c1f")],
+              foreground=[("selected", TEXT), ("active", "#e4e4e7")],
               lightcolor=[("selected", CARD)], darkcolor=[("selected", CARD)],
-              bordercolor=[("selected", CARD)])
+              bordercolor=[("selected", CARD), ("active", BG)])
     style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT,
                     font=FONT, rowheight=27, borderwidth=0, relief="flat",
                     lightcolor=CARD, darkcolor=CARD, bordercolor=CARD)
-    style.configure("Treeview.Heading", background=CARD2, foreground=MUTED, font=FONT_SMALL,
+    style.configure("Treeview.Heading", background="#232326", foreground=MUTED, font=FONT_SMALL,
                     relief="flat", borderwidth=0,
-                    lightcolor=CARD2, darkcolor=CARD2)
-    style.map("Treeview.Heading", background=[("active", CARD2)])
-    style.map("Treeview", background=[("selected", ACCENT)],
-              foreground=[("selected", "#171717")])
-    style.configure("Vertical.TScrollbar", background=CARD2, troughcolor=CARD,
-                    bordercolor=CARD, lightcolor=CARD2, darkcolor=CARD2,
-                    arrowcolor=CARD2, relief="flat", borderwidth=0,
+                    lightcolor="#232326", darkcolor="#232326")
+    style.map("Treeview.Heading", background=[("active", "#2c2c31")],
+              foreground=[("active", "#e4e4e7")])
+    style.map("Treeview", background=[("selected", SEL_BG)],
+              foreground=[("selected", SEL_FG)])
+    style.configure("Vertical.TScrollbar", background="#2f2f34", troughcolor=CARD,
+                    bordercolor=CARD, lightcolor="#2f2f34", darkcolor="#2f2f34",
+                    arrowcolor=DIM, relief="flat", borderwidth=0,
                     width=10, arrowsize=10)
-    style.map("Vertical.TScrollbar", background=[("active", "#33405a")],
-              arrowcolor=[("active", CARD2)])
-    style.configure("TCombobox", fieldbackground=CARD2, background=CARD2, foreground=TEXT,
-                    arrowcolor=MUTED)
+    style.map("Vertical.TScrollbar", background=[("active", "#44444b")],
+              arrowcolor=[("active", MUTED)])
+    style.configure("TCombobox", fieldbackground=INPUT, background="#232326",
+                    foreground=TEXT, arrowcolor=MUTED,
+                    bordercolor=BORDER, lightcolor="#232326", darkcolor="#232326")
     style.map("TCombobox",
-              fieldbackground=[("readonly", CARD2), ("disabled", CARD2)],
-              foreground=[("readonly", TEXT), ("disabled", MUTED)],
-              background=[("readonly", CARD2)],
-              arrowcolor=[("disabled", MUTED)],
-              selectbackground=[("readonly", ACCENT)],
-              selectforeground=[("readonly", "#171717")])
+              fieldbackground=[("readonly", INPUT), ("disabled", BG)],
+              foreground=[("readonly", TEXT), ("disabled", DIM)],
+              background=[("readonly", "#232326"), ("active", "#2c2c31")],
+              arrowcolor=[("disabled", DIM)],
+              bordercolor=[("focus", "#d4d4d8"), ("active", "#4a4a52")],
+              selectbackground=[("readonly", SEL_BG)],
+              selectforeground=[("readonly", SEL_FG)])
     root.option_add("*TCombobox*Listbox.background", CARD)
     root.option_add("*TCombobox*Listbox.foreground", TEXT)
-    root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
-    root.option_add("*TCombobox*Listbox.selectForeground", "#171717")
-    root.option_add("*TCombobox*Entry.background", CARD2)
+    root.option_add("*TCombobox*Listbox.selectBackground", MENU_ACTIVE_BG)
+    root.option_add("*TCombobox*Listbox.selectForeground", MENU_ACTIVE_FG)
+    root.option_add("*TCombobox*Entry.background", INPUT)
     root.option_add("*TCombobox*Entry.foreground", TEXT)
-    root.option_add("*TCombobox*Entry.readonlybackground", CARD2)
-    root.option_add("*TCombobox*Entry.selectBackground", ACCENT)
-    root.option_add("*TCombobox*Entry.selectForeground", "#171717")
+    root.option_add("*TCombobox*Entry.readonlybackground", INPUT)
+    root.option_add("*TCombobox*Entry.selectBackground", SEL_BG)
+    root.option_add("*TCombobox*Entry.selectForeground", SEL_FG)
     root.option_add("*TCombobox*Entry.insertBackground", TEXT)
-    style.configure("Ghost.TButton", background=CARD2, foreground=TEXT, font=FONT,
-                    borderwidth=0, padding=(12, 7))
-    style.map("Ghost.TButton", background=[("active", "#2a3346")])
+    root.option_add("*Entry.selectBackground", SEL_BG)
+    root.option_add("*Entry.selectForeground", SEL_FG)
+    root.option_add("*Text.selectBackground", SEL_BG)
+    root.option_add("*Text.selectForeground", SEL_FG)
+    root.option_add("*Listbox.selectBackground", MENU_ACTIVE_BG)
+    root.option_add("*Listbox.selectForeground", MENU_ACTIVE_FG)
+    style.configure("Ghost.TButton", background=GHOST_BG, foreground="#e4e4e7",
+                    font=FONT, borderwidth=0, padding=(12, 7))
+    style.map("Ghost.TButton", background=[("active", GHOST_HOVER)],
+              foreground=[("disabled", "#5f5f68")])
+    style.configure("Horizontal.TProgressbar", troughcolor="#141416",
+                    background="#ececef", bordercolor="#141416",
+                    lightcolor="#ececef", darkcolor="#ececef", thickness=8)
 
     # header: slim toolbar (About/updates live at bottom-right now)
     header = ttk.Frame(root, padding=(10, 5))
@@ -8491,9 +9403,7 @@ def run_gui(start_path=None):
 
     def _open_tools_menu():
         # Top "Tools" dropdown: actions registered later (extract/build...).
-        import tkinter as _tk2
-        m = _tk2.Menu(root, tearoff=0, bg=CARD, fg=TEXT,
-                      activebackground=ACCENT, activeforeground="#171717")
+        m = _make_menu(root)
         acts = state.get("tools_actions") or []
         r = state.get("result") or {}
         # Tools are per file: PS4 PKGs get the built-in engine.
@@ -8664,13 +9574,13 @@ def run_gui(start_path=None):
     statusvar = tk.StringVar(value="Ready")
     _statusdot = tk.Canvas(bottombar, width=8, height=8, bg=BG,
                            highlightthickness=0, bd=0)
-    _statusdot.create_oval(2, 2, 6, 6, fill=ACCENT, outline="")
+    _statusdot.create_oval(2, 2, 6, 6, fill="#4fd1a1", outline="")
     _statusdot.pack(side="left", padx=(12, 0), pady=(5, 0))
     _status_lbl = tk.Label(bottombar, textvariable=statusvar, bg=BG, fg=MUTED,
                            font=FONT_SMALL, anchor="w", justify="left",
                            padx=7, pady=3)
     _status_lbl.pack(side="left", fill="x", expand=True)
-    # small About / updates buttons, bottom-right (PKG Sender style)
+    # small Send / updates / icons / About buttons, bottom-right (PKG Sender style)
     updatebtn = mkbtn(bottombar, text="Check updates", style="Ghost.TButton",
                       bg=BG, font=(FONT[0], 8),
                       command=lambda: check_updates(manual=True))
@@ -8682,15 +9592,38 @@ def run_gui(start_path=None):
         iconbtn = mkbtn(bottombar, text="\u2699  File icons...",
                         style="Ghost.TButton", bg=BG, font=(FONT[0], 8),
                         command=lambda: show_file_icons())
+    sendbtn = mkbtn(bottombar, text="\u2192  Send to PKG Sender",
+                    style="Ghost.TButton", bg=BG, font=(FONT[0], 8),
+                    command=lambda: send_current_to_pkg_sender())
+    try:
+        sendbtn.config(state="disabled")
+    except Exception:
+        pass
     # pack right-to-left so the visual order is:
-    # Check updates | File icons... | About   (About stays last)
+    # Send to PKG Sender | Check updates | File icons... | About  (About last)
     aboutbtn.pack(side="right", padx=(0, 10), pady=2)
     if iconbtn is not None:
         iconbtn.pack(side="right", padx=(0, 10), pady=2)
-    updatebtn.pack(side="right", padx=(0, 14), pady=2)
-    # wrap status text on narrow windows instead of clipping it
-    bottombar.bind("<Configure>",
-                   lambda e: _status_lbl.config(wraplength=max(200, e.width - 42)))
+    updatebtn.pack(side="right", padx=(0, 10), pady=2)
+    sendbtn.pack(side="right", padx=(0, 14), pady=2)
+
+    def _wrap_status(e):
+        # wrap status text in the space left of the bottom-bar buttons
+        try:
+            _used = 42
+            for _w in (aboutbtn, iconbtn, updatebtn, sendbtn):
+                if _w is None:
+                    continue
+                try:
+                    _ww = int(_w.winfo_width())
+                except Exception:
+                    _ww = 0
+                if _ww > 1:
+                    _used += _ww + 10
+            _status_lbl.config(wraplength=max(140, e.width - _used))
+        except Exception:
+            pass
+    bottombar.bind("<Configure>", _wrap_status)
 
     def _kill_children():
         # worker jobs (extract/build) must not outlive the app —
@@ -8729,7 +9662,8 @@ def run_gui(start_path=None):
     body.rowconfigure(0, weight=1)
 
     # ---- hero: cover + title/badges (left) ----
-    left = tk.Frame(body, bg=CARD)
+    left = tk.Frame(body, bg=CARD, highlightthickness=1,
+                    highlightbackground=BORDER)
     left.grid(row=0, column=0, sticky="ns", padx=(0, 10))
     hero = tk.Canvas(left, width=272, height=320, bd=0,
                      highlightthickness=0, bg=CARD)
@@ -8760,8 +9694,8 @@ def run_gui(start_path=None):
                          wrap="word", height=2, width=24,
                          relief="flat", borderwidth=0,
                          highlightthickness=0,
-                         selectbackground=ACCENT,
-                         selectforeground="#171717",
+                         selectbackground=SEL_BG,
+                         selectforeground=SEL_FG,
                          insertbackground=TEXT)
     if not has_pil:
         _titletext.pack(side="left", anchor="w", fill="x", expand=True)
@@ -8825,9 +9759,10 @@ def run_gui(start_path=None):
                 gd = _ID.Draw(base)
                 for _y in range(H):
                     _t = _y / max(1, H - 1)
+                    # Graphite panel gradient: #222225 -> #1c1c1f
                     gd.line((0, _y, W, _y),
-                            fill=tuple(int((36, 36, 36)[_i] * (1 - _t)
-                                           + (20, 20, 20)[_i] * _t)
+                            fill=tuple(int((34, 34, 37)[_i] * (1 - _t)
+                                           + (28, 28, 31)[_i] * _t)
                                        for _i in range(3)))
                 _lg = _local_logo((58, 58))
                 if _lg is not None:
@@ -8846,7 +9781,7 @@ def run_gui(start_path=None):
                         font=_card_font("regular", 11), fill=MUTED, anchor="mm")
                 gd.text((W // 2, 226), "PS5 · PS4 · PS3 · PS2 · Switch",
                         font=_card_font("regular", 9),
-                        fill=(112, 112, 116), anchor="mm")
+                        fill=(113, 113, 122), anchor="mm")
             elif state.get("hero_art") is not None:
                 # the game's second picture (pic1/pic0) blurred behind the
                 # cover, exactly like the export card
@@ -8905,24 +9840,24 @@ def run_gui(start_path=None):
             if _loading:
                 _bx = (W - 220) // 2
                 d.rounded_rectangle((_bx, top, _bx + 219, top + 219),
-                                    radius=18, fill=(30, 30, 30),
-                                    outline=(72, 72, 76), width=1)
+                                    radius=18, fill=(28, 28, 31),
+                                    outline=(63, 63, 70), width=1)
                 _cx, _cy = W // 2, top + 88
                 if _pending:
                     d.arc((_cx - 15, _cy - 15, _cx + 15, _cy + 15), 30, 330,
                           fill=ACCENT, width=3)
                 else:
                     d.ellipse((_cx - 14, _cy - 14, _cx + 14, _cy + 14),
-                              outline=(96, 96, 100), width=2)
+                              outline=(113, 113, 122), width=2)
                     d.text((_cx, _cy - 1), "!", font=_card_font("bold", 15),
-                           fill=(144, 144, 150), anchor="mm")
+                           fill=(161, 161, 170), anchor="mm")
                 d.text((_cx, top + 122), _note,
                        font=_card_font("bold", 13), fill=TEXT,
                        anchor="mm")
                 d.text((_cx, top + 142),
                        "fetching artwork" if _pending else "no artwork found",
                        font=_card_font("regular", 9),
-                       fill=(126, 126, 131), anchor="mm")
+                       fill=(113, 113, 122), anchor="mm")
             if art is not None:
                 ax = (W - art.width) // 2
                 # soft drop shadow so the cover lifts off the backdrop
@@ -8941,7 +9876,7 @@ def run_gui(start_path=None):
                 base.paste(art, (ax, top), mask)
                 _ID.Draw(base).rounded_rectangle(
                     (ax, top, ax + art.width - 1, top + art.height - 1),
-                    radius=16, outline=(112, 112, 116), width=1)
+                    radius=16, outline=(72, 72, 78), width=1)
             # keep the hero a crisp rectangle: no rounded outer card and
             # no empty corner cut-outs inside the left panel
             if _empty:
@@ -9106,8 +10041,7 @@ def run_gui(start_path=None):
     _titletext.bind("<KeyPress>", _titlekey)
     # right-click menu on the title (the widget is read-only, so there was
     # nothing to click before; selection still works with the mouse)
-    _titlectx = tk.Menu(root, tearoff=0, bg=CARD, fg=TEXT,
-                        activebackground=ACCENT, activeforeground="#171717")
+    _titlectx = _make_menu(root)
     _titlectx.add_command(label="Copy", command=_copy_title)
     _titlectx.add_command(label="Copy whole title",
                           command=lambda: _copy_title(whole=True))
@@ -9260,9 +10194,10 @@ def run_gui(start_path=None):
     ttk.Label(cidrow, text="CONTENT ID", style="SpecKey.TLabel").pack(
         side="left", padx=(6, 6))
     state["cidvar"] = tk.StringVar(value="")
-    cidentry = tk.Entry(cidrow, textvariable=state["cidvar"], bg=CARD2,
+    cidentry = tk.Entry(cidrow, textvariable=state["cidvar"], bg=INPUT,
                         fg=TEXT, font=("Consolas", 9), relief="flat",
-                        readonlybackground=CARD2, highlightthickness=0,
+                        readonlybackground=INPUT, highlightthickness=0,
+                        selectbackground=SEL_BG, selectforeground=SEL_FG,
                         state="readonly")
     cidentry.pack(side="left", fill="x", expand=True)
     def _copy_cid():
@@ -9310,9 +10245,10 @@ def run_gui(start_path=None):
     ttk.Label(updrow, text="UPDATES", style="SpecKey.TLabel").pack(
         side="left", padx=(6, 6))
     state["updvar"] = tk.StringVar(value="")
-    updentry = tk.Entry(updrow, textvariable=state["updvar"], bg=CARD2,
+    updentry = tk.Entry(updrow, textvariable=state["updvar"], bg=INPUT,
                         fg="#f0b429", font=FONT_SMALL, relief="flat",
-                        readonlybackground=CARD2, highlightthickness=0,
+                        readonlybackground=INPUT, highlightthickness=0,
+                        selectbackground=SEL_BG, selectforeground=SEL_FG,
                         state="readonly")
     updentry.pack(side="left", fill="x", expand=True)
     state["updentry"] = updentry
@@ -9322,11 +10258,11 @@ def run_gui(start_path=None):
     state["updrow"] = updrow
     updrow.pack_forget()  # shown once patch info arrives
     # badge strip: top of the bottom-anchored section (above details)
-    detbadgerow = ttk.Frame(tab_bottom, style="TFrame")
+    detbadgerow = ttk.Frame(tab_bottom, style="Card.TFrame")
     detbadgerow.pack(fill="x", before=tab_meta)
     _blabs = []
     for _bv in state["badges"]:
-        _lb = mkpill(detbadgerow, textvariable=_bv, parent_bg=BG,
+        _lb = mkpill(detbadgerow, textvariable=_bv, parent_bg=CARD,
                      font=(FONT[0], 9, "bold"), padx=10, pady=3)
         # start hidden (empty): load() packs only the non-empty ones
         _lb.pack_forget()
@@ -9620,14 +10556,12 @@ def run_gui(start_path=None):
         statusvar.set(f"Extracting {safe}...")
         _th.Thread(target=_work, daemon=True).start()
 
-    filectx = tk.Menu(root, tearoff=0, bg=CARD, fg=TEXT,
-                      activebackground=ACCENT, activeforeground="#171717")
+    filectx = _make_menu(root)
     filectx.add_command(label="Extract...",
                         command=lambda: extract_single())
     filectx.add_command(label="View trophies",
                         command=lambda: show_trophies())
-    dirctx = tk.Menu(root, tearoff=0, bg=CARD, fg=TEXT,
-                     activebackground=ACCENT, activeforeground="#171717")
+    dirctx = _make_menu(root)
 
     def _dir_set_open(open_it):
         try:
@@ -10195,9 +11129,7 @@ def run_gui(start_path=None):
         except Exception:
             pass
 
-    cardmenu = tk.Menu(root, tearoff=0, bg=CARD, fg=TEXT,
-                       activebackground=ACCENT, activeforeground="#171717",
-                       font=(FONT[0], 9))
+    cardmenu = _make_menu(root, font=(FONT[0], 9))
 
     def _pick_card_style(value):
         _card_style.set(value)
@@ -10263,14 +11195,13 @@ def run_gui(start_path=None):
     detailbtn.pack(side="right")
     metatext = tk.Text(tab_meta, bg=CARD, fg=TEXT, font=("Consolas", 8),
                        wrap="word", borderwidth=0, highlightthickness=0, padx=8, pady=6,
-                        height=8, selectbackground=ACCENT,
-                        selectforeground="#171717", insertbackground=TEXT)
+                        height=8, selectbackground=SEL_BG,
+                        selectforeground=SEL_FG, insertbackground=TEXT)
     metatext.pack(fill="both", expand=True)
     metatext.pack_forget()  # shown by refresh_details only when lines exist
     metatext.tag_config("updates", foreground="#f0b429")
     root.bind_all("<KeyPress>", lambda e: _global_ctrl_keys(e, root, statusvar))
-    ctxmenu = tk.Menu(root, tearoff=0, bg=CARD, fg=TEXT,
-                      activebackground=ACCENT, activeforeground="#171717")
+    ctxmenu = _make_menu(root)
     ctxmenu.add_command(label="Copy",
                         command=lambda: copy_text_selection(metatext))
     ctxmenu.add_command(label="Select all",
@@ -10291,6 +11222,205 @@ def run_gui(start_path=None):
                 statusvar.set(_b or _n or "Ready")
         except Exception:
             pass
+
+    def _send_target_path():
+        """Current loaded file path when it is a .pkg PKG Sender can take."""
+        if not state.get("send_ok"):
+            return None
+        r = state.get("result") or {}
+        _p = r.get("path") or ""
+        try:
+            if (_p and os.path.isfile(_p)
+                    and os.path.splitext(_p)[1].lower() == ".pkg"):
+                return _p
+        except Exception:
+            pass
+        return None
+
+    def _update_send_enabled():
+        try:
+            sendbtn.config(state="normal" if _send_target_path()
+                           else "disabled")
+        except Exception:
+            pass
+
+    def show_pkg_sender_prompt(filename, starting=False):
+        """Graphite hint when PKG Sender is not installed / could not start."""
+        dlg = _dialog_create(root, "PKG Sender", bg=CARD, modal=True,
+                             icon=_ic, close_on_escape=True)
+        wrap = tk.Frame(dlg, bg=CARD, padx=24, pady=18)
+        wrap.pack(fill="both", expand=True)
+        tk.Label(wrap, text="Send packages to your PS4 / PS5",
+                 bg=CARD, fg=TEXT, font=FONT_MID, anchor="w").pack(fill="x")
+        _msg = ("PKG Sender is needed to send packages to the PS4 / PS5.\n"
+                "%s is queued and will be added automatically when "
+                "PKG Sender starts." % filename)
+        if starting:
+            _msg += ("\n\nPKG Sender is installed but could not be started.")
+        tk.Label(wrap, text=_msg, bg=CARD, fg=TEXT, font=FONT_SMALL,
+                 anchor="w", justify="left", wraplength=430).pack(
+                     fill="x", pady=(8, 0))
+        tk.Label(wrap, text="Download and install PKG Sender, then open it "
+                            "to pick up the queued file.",
+                 bg=CARD, fg=MUTED, font=FONT_SMALL, anchor="w",
+                 justify="left", wraplength=430).pack(fill="x", pady=(6, 0))
+        btns = tk.Frame(wrap, bg=CARD)
+        btns.pack(fill="x", pady=(16, 0))
+
+        def _download():
+            _ok = _open_url(PKG_SENDER_URL)
+            try:
+                if _ok:
+                    statusvar.set("Opened the PKG Sender download page "
+                                  "\u2014 %s stays queued" % filename)
+                else:
+                    statusvar.set("Could not open the browser \u2014 "
+                                  "%s stays queued; get PKG Sender from %s"
+                                  % (filename, PKG_SENDER_URL))
+            except Exception:
+                pass
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+
+        mkbtn(btns, text="Download PKG Sender", style="Accent.TButton",
+              bg=CARD, command=_download).pack(side="left")
+        mkbtn(btns, text="Close", style="Ghost.TButton", bg=CARD,
+              command=dlg.destroy).pack(side="right")
+        _dialog_show(dlg, root)
+
+    def send_current_to_pkg_sender():
+        """Bottom-bar button: hand the loaded .pkg to PKG Sender."""
+        p = _send_target_path()
+        if not p:
+            _update_send_enabled()
+            try:
+                statusvar.set("Open a .pkg file first")
+            except Exception:
+                pass
+            return
+        try:
+            statusvar.set("Sending to PKG Sender...")
+            root.update_idletasks()
+        except Exception:
+            pass
+        st, msg = _send_to_pkg_sender(p)
+        try:
+            statusvar.set(msg)
+        except Exception:
+            pass
+        if st in ("pending", "launch_failed"):
+            try:
+                show_pkg_sender_prompt(os.path.basename(p),
+                                       starting=(st == "launch_failed"))
+            except Exception:
+                pass
+
+    def show_elf_prompt(path, on_close=None):
+        """PS5 .elf payload hand-off (PayloadSync)."""
+        _name = os.path.basename(path) or "This file"
+        _exe = _payloadsync_find_exe()
+        if _exe and _payloadsync_open(path, _exe):
+            # PayloadSync is installed: open it directly, hand .elf ownership
+            # back to it and never show the "install PayloadSync" prompt again.
+            try:
+                _elf_give_to_payloadsync()
+                statusvar.set("Opening %s with PayloadSync" % _name)
+            except Exception:
+                pass
+            if on_close is not None:
+                try:
+                    on_close()
+                except Exception:
+                    pass
+            return
+        dlg = _dialog_create(root, "PS5 ELF payload", bg=CARD, modal=True,
+                             icon=_ic)
+        wrap = tk.Frame(dlg, bg=CARD, padx=24, pady=18)
+        wrap.pack(fill="both", expand=True)
+        tk.Label(wrap, text="PS5 ELF payload", bg=CARD, fg=TEXT,
+                 font=FONT_MID, anchor="w").pack(fill="x")
+        if _exe:
+            _body = ("%s is a PS5 ELF payload.\n"
+                     "PayloadSync is installed but could not be started."
+                     % _name)
+        else:
+            _body = ("%s is a PS5 ELF payload.\n"
+                     "PayloadSync is needed to send and run .elf payloads "
+                     "on your PS4 / PS5 console.\n\n"
+                     "Install PayloadSync once. After that, double-clicking "
+                     "an .elf file opens PayloadSync directly." % _name)
+        tk.Label(wrap, text=_body, bg=CARD, fg=TEXT, font=FONT_SMALL,
+                 anchor="w", justify="left", wraplength=440).pack(
+                     fill="x", pady=(8, 0))
+        btns = tk.Frame(wrap, bg=CARD)
+        btns.pack(fill="x", pady=(16, 0))
+        _closed = {"v": False}
+
+        def _close():
+            if _closed["v"]:
+                return
+            _closed["v"] = True
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+            if on_close is not None:
+                try:
+                    on_close()
+                except Exception:
+                    pass
+
+        def _download():
+            _ok = _open_url(PAYLOADSYNC_URL)
+            try:
+                if _ok:
+                    statusvar.set("Opened the PayloadSync download page")
+                else:
+                    statusvar.set("Could not open the browser \u2014 "
+                                  "get PayloadSync from %s"
+                                  % PAYLOADSYNC_URL)
+            except Exception:
+                pass
+            _close()
+
+        def _open_with():
+            if _payloadsync_open(path, _exe):
+                try:
+                    statusvar.set("Opening %s with PayloadSync" % _name)
+                except Exception:
+                    pass
+                _close()
+                return
+            _ok = _open_url(PAYLOADSYNC_URL)
+            try:
+                if _ok:
+                    statusvar.set("Could not start PayloadSync \u2014 "
+                                  "opened its download page")
+                else:
+                    statusvar.set("Could not start PayloadSync \u2014 "
+                                  "get it from %s" % PAYLOADSYNC_URL)
+            except Exception:
+                pass
+            _close()
+
+        if _exe:
+            mkbtn(btns, text="Open with PayloadSync", style="Accent.TButton",
+                  bg=CARD, command=_open_with).pack(side="left")
+            mkbtn(btns, text="Download PayloadSync", style="Ghost.TButton",
+                  bg=CARD, command=_download).pack(side="right")
+        else:
+            mkbtn(btns, text="Download PayloadSync", style="Accent.TButton",
+                  bg=CARD, command=_download).pack(side="left")
+            mkbtn(btns, text="Close", style="Ghost.TButton",
+                  bg=CARD, command=_close).pack(side="right")
+        try:
+            dlg.protocol("WM_DELETE_WINDOW", _close)
+            dlg.bind("<Escape>", lambda _e: _close())
+        except Exception:
+            pass
+        _dialog_show(dlg, root)
 
     def show_about():
         import webbrowser as _wb
@@ -10348,7 +11478,9 @@ def run_gui(start_path=None):
                               "you can donate",
                  bg=CARD, fg=TEXT, font=FONT_SMALL, justify="center").pack(padx=36,
                                                                           pady=(12, 0))
-        tk.Label(_ab, text="Every bit of support means a lot.\U0001F499",
+        # BMP heart (U+2665): a non-BMP emoji here makes Tk's first font
+        # fallback stall for seconds when the About dialog is built.
+        tk.Label(_ab, text="Every bit of support means a lot. \u2665",
                  bg=CARD, fg=TEXT, font=FONT_SMALL).pack(pady=(2, 0))
         tk.Label(_ab, text="USDT (BEP-20) — click address to copy:",
                  bg=CARD, fg=MUTED, font=FONT_SMALL).pack(pady=(8, 0))
@@ -10389,6 +11521,17 @@ def run_gui(start_path=None):
                        activebackground=CARD, activeforeground=TEXT,
                        font=FONT_SMALL, bd=0, highlightthickness=0,
                        cursor="hand2").pack(pady=(10, 0))
+        _pv = tk.BooleanVar(
+            value=bool(_load_settings().get("update_prerelease", False)))
+
+        def _save_pv():
+            _save_settings({"update_prerelease": bool(_pv.get())})
+
+        tk.Checkbutton(_ab, text="Show pre-release updates", variable=_pv,
+                       command=_save_pv, bg=CARD, fg=TEXT, selectcolor=CARD2,
+                       activebackground=CARD, activeforeground=TEXT,
+                       font=FONT_SMALL, bd=0, highlightthickness=0,
+                       cursor="hand2").pack(pady=(4, 0))
         mkbtn(_ab, text="Close", style="Accent.TButton", bg=CARD,
                command=_ab.destroy).pack(pady=(12, 20))
         _dialog_show(_ab, root)
@@ -10487,6 +11630,10 @@ def run_gui(start_path=None):
             return
         if manual:
             statusvar.set("Checking for updates...")
+        try:
+            _inc_pre = bool(_load_settings().get("update_prerelease", False))
+        except Exception:
+            _inc_pre = False
 
         def _done(info):
             def _ui():
@@ -10508,6 +11655,8 @@ def run_gui(start_path=None):
                     _set_status()
                     if manual:
                         _show_update_dialog(info)
+                    else:
+                        _show_update_dialog_when_ready(info)
                 elif manual:
                     state["update_note"] = "Up to date (%s)" % APP_VERSION
                     _set_status()
@@ -10522,28 +11671,72 @@ def run_gui(start_path=None):
                 root.after(0, _ui)
             except Exception:
                 pass
-        _up.check_in_background(UPDATE_REPO, _done)
+        _up.check_in_background(UPDATE_REPO, _done,
+                                include_prereleases=_inc_pre)
+
+    def _show_update_dialog_when_ready(info, tries=0):
+        """Open the startup update prompt once no other modal dialog is up."""
+        try:
+            _busy = root.grab_current() is not None
+        except Exception:
+            _busy = False
+        if _busy and tries < 120:
+            try:
+                root.after(1500, lambda: _show_update_dialog_when_ready(
+                    info, tries + 1))
+            except Exception:
+                pass
+            return
+        _show_update_dialog(info)
 
     def _show_update_dialog(info):
         try:
             import updater as _up
         except Exception:
             return
+        _existing = state.get("update_dialog")
+        if _existing is not None:
+            try:
+                if _existing.winfo_exists():
+                    _existing.deiconify()
+                    _existing.lift()
+                    _existing.focus_force()
+                    return
+            except Exception:
+                pass
         tag = info.get("tag", "")
         dlg = _dialog_create(root, "Update available", bg=BG, modal=True,
                              icon=_ic)
+        state["update_dialog"] = dlg
+
+        def _clear_update_dialog(_e=None):
+            try:
+                if _e is not None and _e.widget is not dlg:
+                    return
+            except Exception:
+                pass
+            if state.get("update_dialog") is dlg:
+                state.pop("update_dialog", None)
+
+        try:
+            dlg.bind("<Destroy>", _clear_update_dialog, add="+")
+        except Exception:
+            pass
+        _title = info.get("name", tag) or tag
+        if tag and tag.lower() not in _title.lower():
+            _title = "%s  —  %s" % (_title, tag)
         tk.Label(dlg, text="A new version is available:", bg=BG, fg=MUTED,
                  font=FONT_SMALL).pack(anchor="w", padx=16, pady=(14, 2))
-        tk.Label(dlg, text="%s  (you have %s)" % (info.get("name", tag),
-                                                  APP_VERSION),
+        tk.Label(dlg, text="%s  (you have %s)" % (_title, APP_VERSION),
                  bg=BG, fg=TEXT, font=FONT).pack(anchor="w", padx=16)
-        _body = (info.get("body", "") or "").strip().split("\n")
-        _notes = "\n".join(_body[:12])
+        _notes = (info.get("body", "") or "").strip()
         if _notes:
-            _tx = tk.Text(dlg, bg=CARD, fg=TEXT, font=FONT_SMALL,
-                          wrap="word", borderwidth=0, highlightthickness=0,
+            _tx = tk.Text(dlg, bg=INPUT, fg=TEXT, font=FONT_SMALL,
+                          wrap="word", borderwidth=0, highlightthickness=1,
+                          highlightbackground=BORDER, highlightcolor=BORDER,
                           padx=10, pady=10,
-                          height=8, width=60)
+                          selectbackground=SEL_BG, selectforeground=SEL_FG,
+                          height=12, width=64)
             _tx.pack(fill="both", expand=True, padx=16, pady=(10, 0))
             _tx.insert("end", _notes)
             _tx.config(state="disabled")
@@ -10696,6 +11889,7 @@ def run_gui(start_path=None):
                 pathvar.set(os.path.basename(new))
             except Exception:
                 pass
+            _update_send_enabled()
 
     def undo_last_rename():
         pair = state.get("last_rename")
@@ -10746,21 +11940,22 @@ def run_gui(start_path=None):
         current_text = os.path.basename(old_path)
         current_var = tk.StringVar(value=current_text)
         current_entry = tk.Entry(
-            dlg, textvariable=current_var, state="readonly", bg=CARD,
-            readonlybackground=CARD, fg=TEXT, font=FONT, justify="left",
+            dlg, textvariable=current_var, state="readonly", bg=INPUT,
+            readonlybackground=INPUT, fg=TEXT, font=FONT, justify="left",
             relief="flat", highlightthickness=1, highlightbackground=BORDER,
-            highlightcolor=BORDER, selectbackground=ACCENT,
-            selectforeground="#0b1220")
+            highlightcolor=BORDER, selectbackground=SEL_BG,
+            selectforeground=SEL_FG)
         current_entry.pack(fill="x", padx=16, pady=(2, 10), ipady=6)
         tk.Label(dlg, text="New name:", bg=BG, fg=MUTED,
                  font=FONT_SMALL, anchor="w").pack(fill="x", padx=16)
         namevar = tk.StringVar(
             value=((_base + ext) if _base else current_text))
-        entry = tk.Entry(dlg, textvariable=namevar, bg=CARD2, fg=TEXT,
+        entry = tk.Entry(dlg, textvariable=namevar, bg=INPUT, fg=TEXT,
                          font=FONT_MID, width=60, insertbackground=TEXT,
                          relief="flat", highlightthickness=1,
                          highlightbackground=BORDER,
-                         highlightcolor=ACCENT)
+                         highlightcolor=ACCENT,
+                         selectbackground=SEL_BG, selectforeground=SEL_FG)
         entry.pack(fill="x", padx=16, pady=(2, 0))
         tk.Label(dlg, text="You can edit this name. Select any part of the "
                       "current name above, copy it, and paste it here.",
@@ -10867,15 +12062,13 @@ def run_gui(start_path=None):
             except Exception as ex:
                 _set_msg(f"Copy failed: {ex}", "#e17b7b")
 
-        _menu_current = tk.Menu(dlg, tearoff=0, bg=CARD, fg=TEXT,
-                                activebackground=ACCENT, activeforeground="#0b1220")
+        _menu_current = _make_menu(dlg)
         _menu_current.add_command(label="Copy", command=_copy_current)
         _menu_current.add_command(
             label="Select All",
             command=lambda: (current_entry.selection_range(0, "end"),
                              current_entry.icursor("end")))
-        _menu_new = tk.Menu(dlg, tearoff=0, bg=CARD, fg=TEXT,
-                            activebackground=ACCENT, activeforeground="#0b1220")
+        _menu_new = _make_menu(dlg)
         _menu_new.add_command(
             label="Cut", command=lambda: entry.event_generate("<<Cut>>"))
         _menu_new.add_command(
@@ -10943,6 +12136,7 @@ def run_gui(start_path=None):
             pathvar.set(os.path.basename(new_path))
             state["last_rename"] = (old_path, new_path)
             _set_undo_enabled(True)
+            _update_send_enabled()
             _set_status(f"Renamed to {os.path.basename(new_path)}")
             dlg.destroy()
 
@@ -11736,7 +12930,10 @@ def run_gui(start_path=None):
                  font=(FONT[0], 10)).pack(padx=14, pady=(12, 4), anchor="w")
         _var = tk.StringVar(value="0" * 32)
         _ent = tk.Entry(_d, textvariable=_var, font=("Consolas", 10),
-                        width=36, bg=CARD2, fg=TEXT, insertbackground=TEXT)
+                        width=36, bg=INPUT, fg=TEXT, insertbackground=TEXT,
+                        relief="flat", highlightthickness=1,
+                        highlightbackground=BORDER, highlightcolor=ACCENT,
+                        selectbackground=SEL_BG, selectforeground=SEL_FG)
         _ent.pack(padx=14, pady=(0, 4), fill="x")
         _ent.selection_range(0, "end")
         _ent.focus_set()
@@ -12086,7 +13283,13 @@ def run_gui(start_path=None):
             statusvar.set(f"Copy failed: {ex}")
 
     def load(p):
+        if _is_elf_path(p):
+            # .elf is a PS5 payload, not a viewable package: offer PayloadSync.
+            show_elf_prompt(p)
+            return
         statusvar.set("Reading...")
+        state["send_ok"] = False
+        _update_send_enabled()
         state["pil"] = None
         state["hero_art"] = None
         state["cover_note"] = None
@@ -12103,6 +13306,7 @@ def run_gui(start_path=None):
             _set_rename_enabled(False)
             return
         state["result"] = r
+        state["send_ok"] = True
         state["show_all"] = False
         detailvar.set("Show all")
         pathvar.set(os.path.basename(p))
@@ -12169,7 +13373,7 @@ def run_gui(start_path=None):
         elif "ps4" in _pl or _pl.startswith("cnt"):
             _plat_col = "#5fa8ff"
         elif "ps5" in _pl:
-            _plat_col = "#f1f3f8"
+            _plat_col = "#f4f4f5"
         elif "switch" in _pl or "nsp" in _pl or "xci" in _pl:
             _plat_col = "#e60012"
         else:
@@ -12184,7 +13388,7 @@ def run_gui(start_path=None):
             bv.set(val or "")
             try:
                 # white text on Nintendo red, dark text everywhere else
-                _fg = "#f1f3f8" if (i == 0 and col == "#e60012") else "#171717"
+                _fg = "#f4f4f5" if (i == 0 and col == "#e60012") else "#141416"
                 lb.config(bg=col, fg=_fg)
             except Exception:
                 pass
@@ -12232,8 +13436,7 @@ def run_gui(start_path=None):
         cells = []
         # right-click any spec row -> copy it (this grid is read-only, so
         # nothing was selectable/copyable before; Details below already was)
-        specctx = tk.Menu(root, tearoff=0, bg=CARD, fg=TEXT,
-                          activebackground=ACCENT, activeforeground="#171717")
+        specctx = _make_menu(root)
         specpick = {"k": "", "v": ""}
 
         def _spec_copy(with_label=False):
@@ -12411,6 +13614,7 @@ def run_gui(start_path=None):
             except Exception:
                 pass
         _set_rename_enabled(True)
+        _update_send_enabled()
         _summ = lman_summary(r.get("kind"), dict(r["rows"]))
         _set_status((_summ + f"  •  {len(r['entries'])} entries") if _summ else
                     f"OK - {len(r['entries'])} entries")
@@ -13115,7 +14319,15 @@ def run_gui(start_path=None):
                         statusvar.set("Close the open dialog first, "
                                       "then drop again")
                     else:
-                        show_batch(paths)  # single file falls through to load()
+                        _elfs = [p for p in paths if _is_elf_path(p)]
+                        if _elfs:
+                            _rest = [p for p in paths
+                                     if not _is_elf_path(p)]
+                            _next = ((lambda: show_batch(_rest))
+                                     if _rest else None)
+                            show_elf_prompt(_elfs[0], on_close=_next)
+                        else:
+                            show_batch(paths)  # single file falls through to load()
                 except Exception as ex:
                     try:
                         statusvar.set(f"Drop failed: {ex}")
@@ -13146,13 +14358,18 @@ def run_gui(start_path=None):
     root.after(150, _restore_cover_state)
     if _startup_path is None and len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
         _startup_path = sys.argv[1]
+    # A .elf is a PS5 payload (PayloadSync), not a viewable package: open the
+    # normal empty window and show the payload prompt once the window is up.
+    _startup_elf = (_startup_path if _is_elf_path(_startup_path) else None)
+    if _startup_elf:
+        _startup_path = None
     # First launch (or installer --first-install): show About (support links).
     _first_install = any(a == "--first-install" for a in sys.argv[1:])
     try:
         _about_done = bool(_load_settings().get("about_shown"))
     except Exception:
         _about_done = False
-    if _first_install or not _about_done:
+    if (_first_install or not _about_done) and not _startup_elf:
         try:
             _save_settings({"about_shown": True})
         except Exception:
@@ -13217,10 +14434,30 @@ def run_gui(start_path=None):
                     pass
     except Exception:
         pass
+    if _startup_elf:
+        try:
+            root.after(250, lambda: show_elf_prompt(_startup_elf))
+        except Exception:
+            pass
+    # Windows installed build only: re-claim .elf if it has no handler (e.g.
+    # PayloadSync was uninstalled after us). No-op for portable/dev builds and
+    # never touches a PayloadSync or foreign handler.
+    try:
+        _elf_self_heal()
+    except Exception:
+        pass
     root.mainloop()
 
 
 if __name__ == "__main__":
+    # Double-clicked .elf files (new --elf-prompt ProgID command, or the old
+    # direct "%1" command): lightweight standalone prompt only, never the
+    # main PKG Viewer window.
+    if len(sys.argv) >= 3 and sys.argv[1] == "--elf-prompt":
+        sys.exit(run_elf_prompt_mode(sys.argv[2]))
+    if (len(sys.argv) >= 2 and not sys.argv[1].startswith("--")
+            and _is_elf_path(sys.argv[1]) and os.path.exists(sys.argv[1])):
+        sys.exit(run_elf_prompt_mode(sys.argv[1]))
     if len(sys.argv) >= 3 and sys.argv[1] == "--info":
         print_info(sys.argv[2])
     elif len(sys.argv) >= 3 and sys.argv[1] == "--batch-rename":
