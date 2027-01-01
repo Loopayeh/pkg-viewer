@@ -26,7 +26,8 @@ Full walkthrough and what does *not* work: [docs/troubleshooting.md](docs/troubl
 
 Grab `PKGViewer-Setup-X.Y.Z.exe` from [Releases](../../releases) — no admin needed:
 - every format gets its own icon (`.pkg` / `.exfat` / `.ffpfsc` / `.ffpkg` / `.nsp` / `.xci`) and opens on double-click — no Open With setup
-- optional `.iso` icon for PS2/PS3 disc images (off by default) — ISO files still mount on double-click
+- `.iso` icon for PS2/PS3 disc images (on by default; untick it in Setup or in the app's File icons dialog) — ISO files still mount on double-click
+- `.elf` fallback: PKG Viewer registers a `.elf` handler and icon only while PayloadSync is not installed (double-clicking shows a small PayloadSync download prompt); when PayloadSync is installed or takes over, it stays in charge of `.elf` files
 - shows up in `Settings → Default apps`, so all six package formats go Always in one place
 - updates itself in place, no reinstall hassle
 - uninstall wipes everything clean (files, icons, registry)
@@ -45,7 +46,9 @@ Grab `PKGViewer-Setup-X.Y.Z.exe` from [Releases](../../releases) — no admin ne
 - Rename: clean uniform names from PKG info (`Title - TID - vVersion - Region`, e.g. `Elden Ring - PPSA04863 - v1.06 - EU`) — single file via the Rename button (preview + header Undo), or many at once via the Batch button / dropping them all (batch dialog with preview + All/None + revert log); folders are scanned for game files; split multi-part sets stay together; Revert restores original names from any revert log
 - AMPR / LZ4 asset containers (LIZARD dumps): listed with size in the spec card + Files tab
 - Copy/paste works in every text field, on any keyboard layout
-- Self-updating: silent check at startup, header button lights up on new release
+- Self-updating: check on startup (can be turned off in About), header button lights up on new release and a dialog offers the new version; **Show pre-release updates** in About opts into pre-releases — stable releases only by default
+- Send to PKG Sender: hand the open `.pkg` to PKG Sender — delivered to a running instance over its local IPC, or queued in its inbox and PKG Sender is started for you
+- PS5 `.elf` payloads: dropping or double-clicking one opens PayloadSync when installed; otherwise a small dialog offers the PayloadSync download
 - Rename patterns in both dialogs: `{title} {tid} {cid} {version} {region} {type} {orig}` presets (Title ID only, Content ID, append `[Title ID]` to the original name) or a custom pattern with live preview — the last preset, pattern and Title/Title ID/Version/Region ticks are remembered
 - CLI mode: `pkgviewer.py --info file.pkg` (also `.nsp` / `.xci`) — batch: `pkgviewer.py --batch-rename folder [--recursive] [--apply] [--name-pattern "{orig} [{tid}]"]` (dry run without `--apply`) — revert: `pkgviewer.py --revert batch_rename_*.log [--apply]`
 
@@ -91,7 +94,7 @@ The self-update check reads GitHub releases from `Loopayeh/pkg-viewer` by defaul
 - Environment variable `PKGVIEWER_UPDATE_REPO` — e.g. `owner/pkg-viewer-releases`
 - Setting `update_repo` in `settings.json` — `%APPDATA%\PKGViewer\settings.json` on Windows, `~/.config/pkgviewer/settings.json` on Linux/macOS
 
-Both accept `owner/repo`, `owner/repo.git` or a full `https://github.com/owner/repo` URL. The release check also honors an optional `PKGVIEWER_GH_TOKEN` / `GITHUB_TOKEN` for reading a private repo's releases, and retries anonymously if that token is rejected so a public release repo works without tokens.
+Both accept `owner/repo`, `owner/repo.git` or a full `https://github.com/owner/repo` URL. The release check also honors an optional `PKGVIEWER_GH_TOKEN` / `GITHUB_TOKEN` for reading a private repo's releases, and retries anonymously if that token is rejected so a public release repo works without tokens. The update check reads the repository's release list so it can pick the newest stable release; setting `update_prerelease` to `true` in `settings.json` (the **Show pre-release updates** tick in About) includes pre-releases too.
 
 What hardened builds do (Windows/macOS PyInstaller builds):
 
